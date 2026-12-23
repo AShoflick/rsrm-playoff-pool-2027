@@ -1,0 +1,24 @@
+{
+  "season": 2026,
+  "entrants": [],
+  "deadlines": {
+    "1": "2027-01-15T12:00:00-08:00",
+    "2": "2027-01-22T12:00:00-08:00",
+    "3": "2027-01-29T12:00:00-08:00"
+  },
+  "keyDates": [
+    ["Buy-in due to Kenny", "Tuesday, January 12, 11:59 am"],
+    ["Week 1 picks and full bracket", "Friday, January 15, noon (Wild Card games January 16-18)"],
+    ["Week 2 picks", "Friday, January 22, noon (Divisional games January 23-24)"],
+    ["Week 3 picks", "Friday, January 29, noon (Conference Championships January 31)"],
+    ["100th square auction", "opens Monday, February 1, closes Wednesday, February 3, 5:00 pm"],
+    ["Super Bowl LXI", "Sunday, February 14, 3:30 pm"]
+  ],
+  "picks": {},
+  "brackets": {},
+  "lines": {},
+  "positions": {},
+  "topSeeds": null,
+  "auction": null,
+  "grid": null
+}
