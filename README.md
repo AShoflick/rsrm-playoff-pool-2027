@@ -26,7 +26,7 @@ The whole pool in one web app: picks, approvals, live scoring, the auction and t
 
 Whoever owns that Google account can open the Sheet, and so can see picks early.
 
-After changing `js/rules.js`, `server/backend.js` or `data/pool.json`, run `python server/build.py`, paste the new `Code.gs`, and use Deploy > Manage deployments > Edit > New version. The URL stays the same.
+Run `python server/build.py` before every commit. If `js/rules.js`, `server/backend.js` or `data/pool.json` changed, also paste the new `Code.gs` into Apps Script and use Deploy > Manage deployments > Edit > New version. The URL stays the same.
 
 ## Running the pool
 
