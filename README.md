@@ -1,32 +1,39 @@
 # 2027 RSRM Playoff Pool
 
-Live standings, picks and Super Bowl squares for the 27-person RSRM pool. It is a plain static site on GitHub Pages: no server, no build step, no accounts. Scores come from ESPN's public feed in each visitor's browser.
+The whole pool in one web app: picks, approvals, live scoring, the auction and the Super Bowl squares.
 
-- **Pool:** `index.html`
-- **Demo:** `index.html?demo`, last season's real games with made-up entrants
-- **Commissioner tools:** `commish.html`
+- **Pool:** https://ashoflick.github.io/rsrm-playoff-pool-2027/
+- **Demo:** add `?demo`. Last season's real scores with made-up entrants. Everything works, and nothing leaves your browser. Commissioner password: `demo`.
+
+## How it fits together
+
+| Piece | Where | What it does |
+|---|---|---|
+| The app | GitHub Pages (this repo) | Everything people see |
+| The backend | Google Apps Script | Checks the password and PINs, enforces every rule, keeps picks private until a week locks |
+| The data | A private Google Sheet | Entries, settings and a log of every change |
+| Scores | ESPN's public feed | Live scoring in each visitor's browser |
+
+`js/rules.js` holds the rules and runs in both places, so the app and the backend always agree.
+
+## Connecting the backend (once)
+
+1. At [script.google.com](https://script.google.com), create a project, delete what's there, and paste in all of `server/Code.gs`.
+2. In Project Settings, add a script property named `COMMISH_PASSWORD` with the commissioner password. **Never put the password in this repo: it's public.**
+3. In the editor, choose `setup` and press Run. Google asks for permission to manage the pool's Sheet and fetch ESPN's schedule.
+4. Deploy > New deployment > Web app. Execute as **Me**, access **Anyone**.
+5. Put the web app's URL in `js/config.js` and commit.
+
+Whoever owns that Google account can open the Sheet, and so can see picks early.
+
+After changing `js/rules.js`, `server/backend.js` or `data/pool.json`, run `python server/build.py`, paste the new `Code.gs`, and use Deploy > Manage deployments > Edit > New version. The URL stays the same.
 
 ## Running the pool
 
-Everything Kenny controls lives in `data/pool.json`. The commissioner page edits a private draft, then you paste it over that file on GitHub and commit. Only people with write access to this repo can publish.
+Press the pencil and sign in.
 
-| When | What to do |
-|---|---|
-| Now | Add the entrants |
-| Each week | People build picks on the Make Picks tab and text them to Kenny. Paste the texts into the commissioner page. |
-| After the deadline | Publish the picks. **Not before: this repo is public.** |
-| Each kickoff | Enter Yahoo's closing line. In week 3, enter first-half lines too. |
-| After the title games | Enter the auction result, draw the grid, publish |
-
-Fantasy, bracket, pick 'em, tiebreakers, squares and quarter payouts then score themselves.
-
-## Fixing something by hand
-
-- `positions`: `{"Player Name": "RB"}` overrides ESPN's position.
-- `topSeeds`: `{"AFC": "BUF", "NFC": "SF"}` overrides the detected #1 seeds.
-- `lines`: `{"BUF@JAX": {"full": {"fav": "BUF", "pts": 1.5}}}`, plus `half` in week 3. Away team first.
-- `grid`: `cells[row][column]`, with `afc` numbering the rows and `nfc` the columns. A shared square is a list of names.
-
-Scoring choices the written rules leave open are listed on the Rules tab.
-
-To run it locally: `python -m http.server` in this folder.
+1. **People:** add the names, track buy-ins, reset forgotten PINs.
+2. **Weeks and dates:** open a week when picks can come in. It locks itself.
+3. **Approvals:** approve entries or send them back with a note.
+4. **Spreads:** enter Yahoo's closing line at each kickoff.
+5. **Auction and grid:** open bidding, award the square, draw the grid.

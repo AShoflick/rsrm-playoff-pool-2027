@@ -6,6 +6,9 @@
 <title>2027 RSRM Playoff Pool</title>
 <meta name="description" content="Live standings, picks and Super Bowl squares for the 2027 RSRM Playoff Pool.">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1b3e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏈</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/site.css">
@@ -15,12 +18,22 @@
 <header><div class="header-inner">
   <div class="header-left"><div class="ball" aria-hidden="true">🏈</div><div>
     <h1>2027 RSRM Playoff Pool</h1><div class="sub">Commissioner: Kenny Rogers · $100 buy-in · 100 squares</div></div></div>
-  <div class="status"><span id="updated" role="status">Loading scores…</span><span class="live-chip" id="live" hidden>LIVE</span></div>
+  <div class="status"><span id="updated" role="status">Loading scores…</span><span class="live-chip" id="live" hidden>LIVE</span><button class="pencil" id="pencil" title="Commissioner" aria-label="Commissioner sign-in">✏️</button></div>
 </div></header>
 <nav class="tabs-bar"><div class="tabs-inner" role="tablist" id="tabs"></div></nav>
 <main class="container" id="view"><div class="empty">Loading…</div></main>
-<footer><a href="commish.html">Commissioner tools</a></footer>
-<script src="js/core.js"></script>
+<dialog id="gate"><form method="dialog" id="gate-form"><h2>Commissioner sign-in</h2>
+  <label>Password<input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
+  <label class="check"><input type="checkbox" id="pw-show"> Show password</label>
+  <p class="err" id="gate-err" role="alert"></p>
+  <div class="row"><button class="btn go" id="gate-ok" type="submit">Sign in</button><button class="btn" id="gate-no" type="button">Cancel</button></div></form></dialog>
+<script src="js/config.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/espn.js"></script>
+<script src="js/../server/backend.js"></script>
+<script src="js/api.js"></script>
 <script src="js/app.js"></script>
+<script src="js/picks.js"></script>
+<script src="js/commish.js"></script>
 </body>
 </html>
