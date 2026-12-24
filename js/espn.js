@@ -59,8 +59,11 @@ async function loadGames(pool) {
   await Promise.all(games.filter(g => g.state !== 'pre' && g.round < 4 && g.away && g.home).map(g => addDetail(g, pool.positions).catch(e => { console.warn(e); g.failed = true; })));
   return games;
 }
+let seedRanks = {};                               // team -> 1 to 7 within its conference, for the bracket warning
 async function loadTopSeeds(pool, games) {
   if (pool.topSeeds) return pool.topSeeds;
   if (games.filter(g => g.round === 1 && g.away && g.home).length < 6) return {};
-  return seedsFrom(await getJSON(`${STANDINGS}${pool.season}`), games);
+  const st = await getJSON(`${STANDINGS}${pool.season}`);
+  st.children.forEach(c => c.standings.entries.forEach(e => { const s = e.stats.find(x => x.name === 'playoffSeed'); if (s && +s.value <= 7) seedRanks[e.team.abbreviation] = +s.value; }));
+  return seedsFrom(st, games);
 }

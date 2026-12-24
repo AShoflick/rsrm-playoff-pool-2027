@@ -19,6 +19,13 @@ function fillDraft(name, e) {
   if (e.bracket) d.bracket = JSON.parse(JSON.stringify(e.bracket));
   S.draft = d; keep();
 }
+// The NFL reseeds: the #1 seed plays the lowest seed left, and the other two play each other.
+// If both Divisional winners would have to meet, only one can win. The rules allow it, so this only warns.
+function clash(b, seed) {
+  if (!seed || b.wc.length !== 3 || b.div.length !== 2 || !b.wc.every(t => seedRanks[t] > 1)) return false;
+  const low = b.wc.reduce((x, t) => seedRanks[t] > seedRanks[x] ? t : x);
+  return b.div.includes(seed) === b.div.includes(low);
+}
 function draftIssues() {
   const d = draft(), e = [];
   if (!d.name) e.push('Choose your name');
@@ -77,7 +84,7 @@ function makeHtml() {
     const rival = t => { const g = sl.map(x => x.g).find(g => g.away === t || g.home === t); return g && (g.away === t ? g.home : g.away); };
     const chips = (k, list, on, off) => `<div class="row">${list.map(t => `<button class="chip" data-br="${c}|${k}|${t}" aria-pressed="${on(t)}" ${!on(t) && off(t) ? 'disabled' : ''}>${esc(teamName(t))}${t === seed ? ' (#1)' : ''}</button>`).join('') || '<span class="muted">Fill in the step above first</span>'}</div>`;
     const next = [...(seed && b.wc.length ? [seed] : []), ...b.wc];
-    return `<div class="card"><div class="card-h"><h2>${i + 3}. ${c} bracket</h2><span class="sub">Locked for the whole playoffs</span></div><div class="card-b"><h3 style="margin-top:0">Three Wild Card winners (1 point each)</h3>${chips('wc', ct, t => b.wc.includes(t), t => b.wc.includes(rival(t)))}<h3>Two Divisional winners (2 points each)</h3>${chips('div', next, t => b.div.includes(t), () => b.div.length >= 2)}<h3>${c} champion (3 points)</h3>${chips('champ', b.div, t => b.champ === t, () => false)}<label style="max-width:280px;margin-top:14px">Tiebreaker: total points in the ${c} title game<input type="number" inputmode="numeric" min="0" step="1" data-br-total="${c}" value="${esc(b.total)}"></label></div></div>`;
+    return `<div class="card"><div class="card-h"><h2>${i + 3}. ${c} bracket</h2><span class="sub">Locked for the whole playoffs</span></div><div class="card-b"><h3 style="margin-top:0">Three Wild Card winners (1 point each)</h3>${chips('wc', ct, t => b.wc.includes(t), t => b.wc.includes(rival(t)))}<h3>Two Divisional winners (2 points each)</h3>${chips('div', next, t => b.div.includes(t), () => b.div.length >= 2)}${clash(b, seed) ? `<div class="note warn" role="status" style="margin:12px 0 0"><strong>Only one of these can win.</strong> With your Wild Card winners, the ${esc(teamName(b.div[0]))} and ${esc(teamName(b.div[1]))} would play each other in this round. You can still send it.</div>` : ''}<h3>${c} champion (3 points)</h3>${chips('champ', b.div, t => b.champ === t, () => false)}<label style="max-width:280px;margin-top:14px">Tiebreaker: total points in the ${c} title game<input type="number" inputmode="numeric" min="0" step="1" data-br-total="${c}" value="${esc(b.total)}"></label></div></div>`;
   }).join('') : ''}
   <div class="card" id="send"><div class="card-h"><h2>${S.proxy ? 'Save their picks' : 'Send to Kenny'}</h2></div><div class="card-b">
   ${issues.length ? `<div class="note bad" role="alert"><strong>Not sent. These picks aren't legal yet:</strong><ul style="padding-left:18px">${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : S.tried && !S.sendErr ? '<div class="note">All fixed. These picks are legal.</div>' : ''}
