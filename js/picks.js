@@ -63,10 +63,10 @@ function myStatus(r) {
 function auctionHtml() {
   if (!S.pool.auctionOpen || S.pool.auction || S.proxy) return '';
   const b = S.mine && S.mine.bid;
-  return `<div class="card"><div class="card-h"><h2>100th square auction</h2><span class="sub">Only Kenny sees bids</span></div><div class="card-b"><p>One sealed bid each. The highest wins, and the earliest wins a tie. ${b ? `<strong>Your bid: ${usd(b.amount)}.</strong> Sending a new amount replaces it and resets your time.` : ''}</p><div class="form" style="margin-top:10px"><label>Your bid in dollars<input id="bid" type="number" inputmode="numeric" min="1" step="1"></label></div><p class="err" id="bid-err" role="alert"></p><div class="row"><button class="btn go" data-pk="bid">Place bid</button></div></div></div>`;
+  return `${label('100th square auction', 'Only Kenny sees bids')}<div class="cd txt"><p>One sealed bid each. The highest wins, and the earliest wins a tie. ${b ? `<strong>Your bid: ${usd(b.amount)}.</strong> Sending a new amount replaces it and resets your time.` : ''}</p><div class="form" style="margin-top:10px"><label>Your bid in dollars<input id="bid" type="number" inputmode="numeric" min="1" step="1"></label></div><p class="err" id="bid-err" role="alert"></p><div class="row"><button class="btn go" data-pk="bid">Place bid</button></div></div>`;
 }
 function whoHtml() {
-  const names = S.pool.entrants, card = (h, b) => `<div class="card"><div class="card-h"><h2>${h}</h2></div><div class="card-b">${b}</div></div>`;
+  const names = S.pool.entrants, card = (h, b) => `${label(h)}<div class="cd txt">${b}</div>`;
   const sel = (cur, k) => `<label>Name<select data-${k}><option value="">Choose…</option>${names.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
   if (S.proxy) return card('Whose picks are these?', `<div class="form">${sel(S.proxy.name, 'proxy')}</div>`);
   if (S.mine) return `<div class="whoami"><span>Picking as <strong>${esc(S.mine.name)}</strong></span><button class="btn" data-pk="leave">Not you?</button></div>`;
@@ -76,41 +76,78 @@ function whoHtml() {
   ${n ? `<p class="sub" style="margin-top:8px">${isNew ? `This keeps anyone else from sending picks as ${esc(n)}. Pick something you'll remember, but not a PIN you use elsewhere.` : 'Forgot it? Ask Kenny to reset it.'}</p><p class="err" id="who-err" role="alert"></p><div class="row"><button class="btn go" data-pk="${isNew ? 'setPin' : 'enterPin'}">${isNew ? 'Set PIN' : 'Continue'}</button></div>` : ''}`);
 }
 
+// ── The picking screens: one contest at a time, then a last look before sending ──
+const stepsOf = r => [['fantasy', 'Fantasy', /^Fantasy/], ['pickem', "Pick 'Em", /^Pick 'em/], ...(r === 1 ? [['bracket', 'Bracket', /bracket:/]] : []), ['send', 'Send', /$^/]];
+const leftIn = (id, issues) => issues.filter(x => stepsOf(S.mk).find(s => s[0] === id)[2].test(x)).length;
+function stepsHtml() {
+  const is = draftIssues();
+  return stepsOf(S.mk).map(([id, l]) => `<button data-step="${id}" aria-pressed="${S.step === id}" class="${id !== 'send' && !leftIn(id, is) ? 'done' : ''}">${l}</button>`).join('');
+}
+// Every pick has a rank from the start, so ordering is only ever dragging.
+function fillRanks(d, sl) {
+  const n = sl.length, used = new Set(), keys = sl.map(x => gameKey(x.g) + x.h);
+  keys.forEach(k => { const v = +d.rank[k]; if (v >= 1 && v <= n && !used.has(v)) { used.add(v); d.rank[k] = v; } else delete d.rank[k]; });
+  keys.filter(k => !d.rank[k]).forEach(k => { for (let v = n; v; v--) if (!used.has(v)) { used.add(v); d.rank[k] = v; break; } });
+}
+// One pretty version of an entry, for the last look, a locked week and Kenny's approvals.
+function entryHtml(e, r) {
+  const p = e.picks, n = p.pickem.length, b = e.bracket, none = '<span class="muted">Not picked</span>', t = x => x ? pill(logo(x, 'xs') + esc(x)) : none;
+  return `<div class="sum"><h3>Fantasy</h3>${tiles(SLOTS.map(s => ({slot:s, team:p.fantasy[s] || '', pts:null})))}${tb(p.fantasyTotal == null ? 'Not filled in' : p.fantasyTotal + ' points')}
+  <h3>Pick 'Em</h3><div class="pills">${p.pickem.map((x, i) => pill(`<b>${n - i}</b>${x ? esc(x.replace(':1H', ' 1H')) : '?'}`)).join('')}</div>${tb(p.tbTeam && p.tbPts != null ? `${esc(teamName(p.tbTeam))} by ${p.tbPts}` : 'Not filled in')}
+  ${r === 1 && b ? ['NFC', 'AFC'].map(c => `<h3>${c} bracket</h3>${[['Wild Card', b[c].wc], ['Divisional', b[c].div], ['Champion', b[c].champ ? [b[c].champ] : []]].map(([l, a]) => `<div class="br"><span>${l}</span><div>${a.length ? a.map(t).join('') : none}</div></div>`).join('')}${tb(b[c].total == null ? 'Not filled in' : b[c].total + ' points')}`).join('') : ''}</div>`;
+}
+const STEP = {
+  fantasy(d, r, sl, teams) {
+    const used = t => SLOTS.filter(s => d.fantasy[s] === t), a = S.slot = S.slot || SLOTS.find(s => !d.fantasy[s]) || SLOTS[0];
+    const vs = t => { const g = sl.map(x => x.g).find(g => g.away === t || g.home === t); return g.away === t ? '@ ' + g.home : 'vs ' + g.away; };
+    const twin = /^(RB|WR)/.test(a) ? d.fantasy[slotGroup(a) + (a.endsWith('1') ? '2' : '1')] : null;
+    const off = t => r === 3 && d.fantasy[a] !== t && (used(t).length >= 2 || twin === t);
+    return label('Your roster', r === 3 ? 'Two spots from each team' : '8 different teams') + `<div class="tiles pickable">${SLOTS.map(s => `<button data-fslot="${s}" aria-pressed="${s === a}" class="${d.fantasy[s] ? 'has' : ''}"><small>${SLOT_NAMES[s]}</small>${d.fantasy[s] ? logo(d.fantasy[s]) : '<span class="logo plus">+</span>'}<b>${esc(d.fantasy[s] ? teamName(d.fantasy[s]) : 'Pick')}</b></button>`).join('')}</div>`
+      + label(`Tap a team for ${SLOT_NAMES[a]}`, r === 3 && /^(RB|WR)/.test(a) ? `Not the same as your other ${slotGroup(a)}` : '') + `<div class="teams">${teams.map(t => `<button data-fteam="${t}" aria-pressed="${d.fantasy[a] === t}" class="${used(t).length ? 'used' : ''}" ${off(t) ? 'disabled' : ''}>${logo(t)}<b>${esc(teamName(t))}</b><small>${used(t).length ? used(t).map(s => SLOT_NAMES[s]).join(', ') : vs(t)}</small></button>`).join('')}</div>`
+      + label('Tiebreaker') + `<div class="cd txt"><label>Total points your 8 spots will score<input type="number" inputmode="numeric" min="0" step="1" data-f="ft" value="${esc(d.ft)}"></label></div>`;
+  },
+  pickem(d, r, sl, teams) {
+    const n = sl.length, order = [...sl].sort((x, y) => d.rank[gameKey(y.g) + y.h] - d.rank[gameKey(x.g) + x.h]);
+    return label('Tap who beats the spread', 'Drag to rank') + `<div id="ranked">${order.map(({g, h}) => {
+      const k = gameKey(g) + h, v = d.rank[k], b = t => `<button class="tm" data-side="${k}" data-team="${t}" aria-pressed="${d.side[k] === t}">${logo(t)}<span>${esc(teamName(t))}</span></button>`;
+      return `<div class="cd gm rk-card" data-key="${k}">${b(g.away)}<div><b class="worth">${plural(v, 'pt')}</b><span>${h ? '1st half · ' : r === 3 ? 'Final · ' : ''}${esc(shortLine(lineFor(g, S.pool, !!h)))}</span><button class="grab" data-grab="${k}" aria-label="Move this game. Press the up or down arrow key."><i></i></button></div>${b(g.home)}</div>`;
+    }).join('')}</div><p class="foot">Put your surest pick on top: it's worth ${n} points. Spreads can move, and only the one at kickoff counts.</p>`
+      + label('Tiebreaker') + `<div class="cd txt"><div class="form"><label>Beats the final spread by the most<select data-f="tbTeam"><option value="">Choose…</option>${teams.map(t => `<option value="${t}" ${d.tbTeam === t ? 'selected' : ''}>${teamName(t)}</option>`).join('')}</select></label><label>By how many points<input type="number" inputmode="decimal" min="0" step="0.5" data-f="tbPts" value="${esc(d.tbPts)}"></label></div></div>`;
+  },
+  bracket(d, r, sl) {
+    return `<div class="note">This is locked for the whole playoffs once week 1 starts.</div>` + ['NFC', 'AFC'].map(c => {
+      const b = d.bracket[c], seed = S.seeds[c], gs = sl.map(x => x.g).filter(g => confOf(g.home) === c);
+      const btn = (k, t, on, off) => `<button class="tm" data-br="${c}|${k}|${t}" aria-pressed="${on}" ${off && !on ? 'disabled' : ''}>${logo(t)}<span>${esc(teamName(t))}${t === seed ? ' #1' : ''}</span></button>`;
+      const next = [...(seed && b.wc.length ? [seed] : []), ...b.wc];
+      return label(`${c}: Wild Card winners`, '1 point each') + gs.map(g => `<div class="cd gm">${btn('wc', g.away, b.wc.includes(g.away))}<div><span>${esc(shortLine(lineFor(g, S.pool)))}</span></div>${btn('wc', g.home, b.wc.includes(g.home))}</div>`).join('')
+        + label(`${c}: two Divisional winners`, '2 points each') + `<div class="cd opts">${next.length ? next.map(t => btn('div', t, b.div.includes(t), b.div.length >= 2)).join('') : '<p class="muted">Pick the Wild Card winners first</p>'}</div>`
+        + (clash(b, seed) ? `<div class="note warn" role="status"><strong>Only one of these can win.</strong> With your Wild Card winners, the ${esc(teamName(b.div[0]))} and ${esc(teamName(b.div[1]))} would play each other in this round. You can still send it.</div>` : '')
+        + label(`${c} champion`, '3 points') + `<div class="cd opts">${b.div.length ? b.div.map(t => btn('champ', t, b.champ === t)).join('') : '<p class="muted">Pick the Divisional winners first</p>'}</div>`
+        + `<div class="cd txt"><label>Tiebreaker: total points in the ${c} title game<input type="number" inputmode="numeric" min="0" step="1" data-br-total="${c}" value="${esc(b.total)}"></label></div>`;
+    }).join('');
+  },
+  send(d, r) {
+    const is = draftIssues(), steps = stepsOf(r).filter(([id]) => id !== 'send' && leftIn(id, is));
+    const e = cleanEntry(r, draftEntry(), draftBracket());
+    return `<div id="send">${S.sendErr ? `<div class="note bad" role="alert">${esc(S.sendErr)}</div>` : ''}${is.length ? `<div class="note ${S.tried ? 'bad' : 'warn'}" ${S.tried ? 'role="alert"' : ''}><strong>${S.tried ? "Not sent. These picks aren't legal yet:" : 'Still to do:'}</strong><ul>${is.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="row">${steps.map(([id, l]) => `<button class="btn" data-step="${id}">Go to ${l}</button>`).join('')}</div></div>` : ''}</div>`
+      + label(S.proxy ? 'Their picks' : 'Your picks', 'Tap a step above to change') + `<div class="cd txt">${entryHtml(e, r)}</div>`;
+  },
+};
 function makeHtml() {
   S.mk = S.mk || (isDemo() ? 1 : liveRound());
-  const r = S.mk, sl = slotsOf(r), n = sl.length, teams = [...new Set(sl.flatMap(x => [x.g.away, x.g.home]))].sort(), st = wk(r);
-  const nav = `<div class="sub-nav">${[1, 2, 3].map(x => `<button class="chip" data-mk="${x}" aria-pressed="${r === x}">Week ${x}: ${ROUNDS[x].name}</button>`).join('')}</div>`;
-  const head = nav + (S.proxy ? `<div class="note warn"><strong>Entering picks for someone else.</strong> They count as approved as soon as you save${wk(r).state === 'locked' ? ', even though this week is locked' : ''}. <button class="btn" data-pk="unproxy" style="margin-left:8px">Cancel</button></div>` : '');
-  if (!S.pool.entrants.length) return head + '<div class="card"><div class="empty">Picks open once Kenny adds the entrants.</div></div>';
+  const r = S.mk, sl = slotsOf(r), teams = [...new Set(sl.flatMap(x => [x.g.away, x.g.home]))].sort((a, b) => teamName(a).localeCompare(teamName(b))), st = wk(r);
+  const head = `<h2 class="big-h">${S.proxy ? 'Enter picks for someone' : `Week ${r} picks`}</h2>` + seg([1, 2, 3].map(x => [x, 'Week ' + x]), r, 'mk') + (S.proxy ? `<div class="note warn">These count as approved as soon as you save${st.state === 'locked' ? ', even though this week is locked' : ''}.</div>` : '');
+  if (!S.pool.entrants.length) return head + '<div class="cd empty"><strong>No names yet</strong>Picks open once Kenny adds everyone.</div>';
   if (S.proxy ? !S.proxy.name : !S.mine) return head + (isDemo() && !S.proxy ? '<div class="note">Try it: choose any player and make up a PIN. The demo stays on this device.</div>' : '') + whoHtml();
-  const tail = auctionHtml(), d = draft();
-  if (st.state === 'waiting') return head + whoHtml() + tail + `<div class="card"><div class="empty">Nothing to do yet. Week ${r} picks open here once the matchups are set${r > 1 ? `, after the ${ROUNDS[r - 1].name} games` : ''}.</div></div>`;
-  if (st.state === 'locked' && !S.proxy) return head + whoHtml() + myStatus(r) + tail + `<div class="card"><div class="empty">Week ${r} is locked. Everyone's picks are on the Fantasy, Bracket and Pick 'Em tabs.</div></div>`;
-  const opts = (cur, block) => `<option value="">Choose…</option>${teams.map(t => `<option value="${t}" ${cur === t ? 'selected' : ''} ${block(t) && cur !== t ? 'disabled' : ''}>${teamName(t)}</option>`).join('')}`;
-  const used = t => SLOTS.filter(s => d.fantasy[s] === t).length;
-  const block = s => t => used(t) >= (r === 3 ? 2 : 1) || (r === 3 && /^(RB|WR)/.test(s) && d.fantasy[slotGroup(s) + (s.endsWith('1') ? '2' : '1')] === t);
-  const issues = S.tried ? draftIssues() : [];
-  const canSend = S.proxy || (backendOn() && st.state === 'open');
-  const why = !backendOn() ? "Sending isn't switched on yet." : st.state === 'closed' ? `Kenny has closed week ${r} for now. You can fill this in, and send it once he reopens the week.` : `Due ${dl(r)}.`;
-  return head + whoHtml() + (S.proxy ? '' : (canSend ? '' : `<div class="note warn">${why}</div>`) + myStatus(r)) + tail + `
-  <div class="card"><div class="card-h"><h2>1. Fantasy roster</h2><span class="sub">${r === 3 ? 'Two spots from each team; RBs and WRs from different teams' : '8 different teams'}</span></div><div class="card-b"><div class="form">${SLOTS.map(s => `<label>${SLOT_NAMES[s]}<select data-slot="${s}">${opts(d.fantasy[s], block(s))}</select></label>`).join('')}<label>Tiebreaker: total points your roster scores<input type="number" inputmode="numeric" min="0" step="1" data-f="ft" value="${esc(d.ft)}"></label></div></div></div>
-  <div class="card"><div class="card-h"><h2>2. Pick 'em against the spread</h2><span class="sub">Most confident pick gets ${n} points</span></div><div class="card-b">${sl.map(({g, h}) => {
-    const k = gameKey(g) + h, l = lineFor(g, S.pool, !!h);
-    const b = t => `<button class="chip" data-side="${k}" data-team="${t}" aria-pressed="${d.side[k] === t}">${esc(teamName(t))}</button>`;
-    return `<div class="pick"><div class="cap">${h ? 'FIRST HALF: ' : r === 3 ? 'FINAL SCORE: ' : ''}${esc(lineTxt(l))} · ${when(g)}</div>${b(g.away)}${b(g.home)}<label>Points<select data-rank="${k}"><option value="">–</option>${Array.from({length:n}, (_, i) => n - i).map(v => `<option ${+d.rank[k] === v ? 'selected' : ''} ${Object.entries(d.rank).some(([q, w]) => q !== k && +w === v) ? 'disabled' : ''}>${v}</option>`).join('')}</select></label></div>`;
-  }).join('')}<div class="form" style="margin-top:12px"><label>Tiebreaker: team that beats the spread by the most<select data-f="tbTeam">${opts(d.tbTeam, () => false)}</select></label><label>…and by how many points<input type="number" inputmode="decimal" min="0" step="0.5" data-f="tbPts" value="${esc(d.tbPts)}"></label></div>
-  <p class="sub" style="margin-top:10px">Lines move. Only the closing line at kickoff counts, whatever it says here.</p></div></div>
-  ${r === 1 ? ['NFC', 'AFC'].map((c, i) => {
-    const b = d.bracket[c], seed = S.seeds[c], ct = teams.filter(t => confOf(t) === c);
-    const rival = t => { const g = sl.map(x => x.g).find(g => g.away === t || g.home === t); return g && (g.away === t ? g.home : g.away); };
-    const chips = (k, list, on, off) => `<div class="row">${list.map(t => `<button class="chip" data-br="${c}|${k}|${t}" aria-pressed="${on(t)}" ${!on(t) && off(t) ? 'disabled' : ''}>${esc(teamName(t))}${t === seed ? ' (#1)' : ''}</button>`).join('') || '<span class="muted">Fill in the step above first</span>'}</div>`;
-    const next = [...(seed && b.wc.length ? [seed] : []), ...b.wc];
-    return `<div class="card"><div class="card-h"><h2>${i + 3}. ${c} bracket</h2><span class="sub">Locked for the whole playoffs</span></div><div class="card-b"><h3 style="margin-top:0">Three Wild Card winners (1 point each)</h3>${chips('wc', ct, t => b.wc.includes(t), t => b.wc.includes(rival(t)))}<h3>Two Divisional winners (2 points each)</h3>${chips('div', next, t => b.div.includes(t), () => b.div.length >= 2)}${clash(b, seed) ? `<div class="note warn" role="status" style="margin:12px 0 0"><strong>Only one of these can win.</strong> With your Wild Card winners, the ${esc(teamName(b.div[0]))} and ${esc(teamName(b.div[1]))} would play each other in this round. You can still send it.</div>` : ''}<h3>${c} champion (3 points)</h3>${chips('champ', b.div, t => b.champ === t, () => false)}<label style="max-width:280px;margin-top:14px">Tiebreaker: total points in the ${c} title game<input type="number" inputmode="numeric" min="0" step="1" data-br-total="${c}" value="${esc(b.total)}"></label></div></div>`;
-  }).join('') : ''}
-  <div class="card" id="send"><div class="card-h"><h2>${S.proxy ? 'Save their picks' : 'Send to Kenny'}</h2></div><div class="card-b">
-  ${issues.length ? `<div class="note bad" role="alert"><strong>Not sent. These picks aren't legal yet:</strong><ul style="padding-left:18px">${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : S.tried && !S.sendErr ? '<div class="note">All fixed. These picks are legal.</div>' : ''}
-  ${S.sendErr ? `<div class="note bad" role="alert">${esc(S.sendErr)}</div>` : ''}
-  <div class="row" style="margin-top:0"><button class="btn go" data-pk="send" ${canSend ? '' : 'disabled'}>${S.proxy ? 'Save as approved' : 'Send my picks'}</button><span class="sub">${canSend ? 'Picks are checked against every rule first.' : esc(why)}</span></div></div></div>`;
+  const tail = auctionHtml(), d = draft(), sent = !S.proxy && lastSent(S.mine.subs[r]);
+  if (st.state === 'waiting') return head + whoHtml() + tail + `<div class="cd empty"><strong>Nothing to do yet</strong>Week ${r} picks open here once the matchups are set${r > 1 ? `, after the ${ROUNDS[r - 1].name} games` : ''}.</div>`;
+  if (st.state === 'locked' && !S.proxy) return head + whoHtml() + myStatus(r) + tail + (sent ? label('What you sent') + `<div class="cd txt">${entryHtml(sent, r)}</div>` : `<div class="cd empty">Week ${r} is locked.</div>`);
+  fillRanks(d, sl);
+  const steps = stepsOf(r); if (!steps.some(s => s[0] === S.step)) S.step = sent && !d.dirty ? 'send' : 'fantasy';
+  const canSend = S.proxy || (backendOn() && st.state === 'open'), i = steps.findIndex(s => s[0] === S.step), nx = steps[i + 1];
+  return head + whoHtml() + (S.proxy ? '' : (canSend ? '' : `<div class="note warn">Kenny has closed week ${r} for now. You can fill this in, and send it once he reopens the week.</div>`) + (S.step === 'send' ? myStatus(r) : '')) + (S.step === 'send' ? tail : '')
+    + `<div class="steps" id="steps">${stepsHtml()}</div>` + STEP[S.step](d, r, sl, teams)
+    + `<div class="actbar">${nx ? `<button class="btn go" data-step="${nx[0]}">${nx[0] === 'send' ? 'Next: check and send' : `Next: ${nx[1]}`}</button>` : sent && !d.dirty ? '<button class="btn" data-step="fantasy">Change my picks</button>' : `<button class="btn go" data-pk="send" ${canSend ? '' : 'disabled'}>${S.proxy ? 'Save as approved' : 'Send to Kenny'}</button>`}</div>`;
 }
 
 const PK = {
@@ -123,25 +160,25 @@ const PK = {
   async enterPin(b) { const p = $('#pin').value; if (!/^\d{4}$/.test(p)) { $('#who-err').textContent = 'Your PIN is 4 numbers.'; return; } return PK.enter(b, 'mine', p); },
   async enter(b, op, pin) {
     const name = S.who; b.disabled = true;
-    try { const o = await api(op, {name, pin}); signedIn(name, pin, o.mine); S.draft = null; S.tried = false; S.sendErr = ''; await reloadPool(); }
+    try { const o = await api(op, {name, pin}); signedIn(name, pin, o.mine); S.draft = S.step = null; S.tried = false; S.sendErr = ''; await reloadPool(); }
     catch (x) {
       if (/Set your PIN|already has a PIN/.test(x.message)) { await reloadPool(); }      // this page was out of date
       if ($('#who-err')) $('#who-err').textContent = x.message;
       b.disabled = false;
     }
   },
-  leave() { forget(); S.tried = false; render(); },
+  leave() { forget(); S.tried = false; S.step = null; render(); },
   async send(b) {
     S.tried = true; S.sendErr = '';
-    if (draftIssues().length) { render(); $('#send').scrollIntoView({block:'center'}); return; }
+    if (draftIssues().length) { render(); $('#send').scrollIntoView({block:'start'}); return; }
     b.disabled = true; b.textContent = 'Sending…';
     const d = draft(), body = {name:d.name, round:S.mk, picks:draftEntry(), bracket:S.mk === 1 ? draftBracket() : null};
     try {
       const o = S.proxy ? await api('enter', {...body, token:S.token}) : await api('submit', {...body, pin:S.id.pin});
       if (!o.ok) { S.sendErr = 'Not sent. ' + o.issues.join('. '); render(); return; }
       S.tried = false;
-      if (S.proxy) { S.admin = o.admin; S.proxy = false; S.draft = S.mk = null; S.flash = `Saved week ${body.round} for ${d.name}.`; go('commish'); }
-      else { S.mine = {name:d.name, ...o.mine}; d.dirty = false; keep(); render(); scrollTo(0, 0); }
+      if (S.proxy) { S.admin = o.admin; S.proxy = false; S.draft = S.mk = S.step = null; S.flash = `Saved week ${body.round} for ${d.name}.`; go('commish'); }
+      else { S.mine = {name:d.name, ...o.mine}; d.dirty = false; keep(); S.step = 'send'; render(); scrollTo(0, 0); }
       await reloadPool();
     } catch (x) { S.sendErr = x.message; render(); $('#send').scrollIntoView({block:'center'}); }
   },
@@ -152,34 +189,68 @@ const PK = {
     try { const o = await api('bid', {...S.id, amount:a}); S.mine = {name:S.id.name, ...o.mine}; render(); }
     catch (x) { err(x.message); b.disabled = false; }
   },
-  unproxy() { S.proxy = false; S.draft = S.mk = null; S.tried = false; go('commish'); },
+  unproxy() { leaveMake(); go('commish'); },
 };
+function edited(redraw) { const d = draft(); S.sendErr = ''; d.dirty = true; keep(); if (redraw) render(); else if ($('#steps')) $('#steps').innerHTML = stepsHtml(); }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !S.pool) return;
   const D = b.dataset;
   if (D.pk) return PK[D.pk](b);
-  if (D.mk) { S.mk = +D.mk; S.draft = null; S.tried = false; S.sendErr = ''; return render(); }
-  if (S.tab !== 'make' || !(D.side || D.br)) return;
+  if (D.mk) { S.mk = +D.mk; S.draft = S.step = S.slot = null; S.tried = false; S.sendErr = ''; return render(); }
+  if (S.tab !== 'make') return;
+  if (D.step) { S.step = D.step; S.slot = null; render(); return scrollTo(0, 0); }
+  if (D.fslot) { S.slot = D.fslot; return render(); }
+  if (!(D.fteam || D.side || D.br)) return;
   const d = draft();
-  if (D.side) d.side[D.side] = D.team;
+  if (D.fteam) {
+    const f = d.fantasy, t = D.fteam, a = S.slot;
+    if (f[a] === t) delete f[a];
+    else {
+      if (S.mk < 3) SLOTS.forEach(s => { if (f[s] === t) delete f[s]; });      // one spot per team, so tapping it again moves it
+      f[a] = t; const i = SLOTS.indexOf(a), open = [...SLOTS.slice(i + 1), ...SLOTS.slice(0, i)].find(s => !f[s]); if (open) S.slot = open;
+    }
+  } else if (D.side) d.side[D.side] = D.team;
   else {
     const [c, k, t] = D.br.split('|'), x = d.bracket[c], flip = a => a.includes(t) ? a.filter(y => y !== t) : [...a, t];
-    if (k === 'champ') x.champ = x.champ === t ? null : t; else x[k] = flip(x[k]);
+    if (k === 'wc') { const g = slotsOf(1).map(y => y.g).find(y => y.away === t || y.home === t), other = g.away === t ? g.home : g.away; x.wc = flip(x.wc.filter(y => y !== other)); }
+    else if (k === 'champ') x.champ = x.champ === t ? null : t; else x.div = flip(x.div);
     x.div = x.div.filter(y => x.wc.includes(y) || y === S.seeds[c]);      // dropping a team drops it from later rounds
     if (!x.div.includes(x.champ)) x.champ = null;
   }
-  S.sendErr = ''; d.dirty = true; keep(); render();
+  edited(true);
+});
+// Ranking by drag. The other cards move around the one being held, because phones stop tracking a finger if its own card is moved.
+let held = null;
+function renumber() {
+  const cards = [...document.querySelectorAll('#ranked .rk-card')], d = draft();
+  cards.forEach((c, i) => { const v = cards.length - i; d.rank[c.dataset.key] = v; c.querySelector('.worth').textContent = plural(v, 'pt'); });
+}
+function shift(el, y) {
+  const mid = x => { const b = x.getBoundingClientRect(); return b.top + b.height / 2; };
+  for (let p = el.previousElementSibling; p && y < mid(p); p = el.previousElementSibling) el.after(p);
+  for (let n = el.nextElementSibling; n && y > mid(n); n = el.nextElementSibling) el.before(n);
+  renumber();
+}
+document.addEventListener('pointerdown', e => { const g = e.target.closest('.grab'); if (!g || held) return; e.preventDefault(); touch = null; held = {el:g.closest('.rk-card'), id:e.pointerId}; held.el.classList.add('held'); });
+document.addEventListener('pointermove', e => {
+  if (!held || e.pointerId !== held.id) return;
+  if (e.clientY < 90) scrollBy(0, -12); else if (e.clientY > innerHeight - 110) scrollBy(0, 12);
+  shift(held.el, e.clientY);
+});
+const drop = e => { if (!held || e.pointerId !== held.id) return; held.el.classList.remove('held'); held = null; edited(false); };
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+document.addEventListener('keydown', e => {
+  const g = e.target.closest('.grab'); if (!g || !/^Arrow(Up|Down)$/.test(e.key)) return;
+  e.preventDefault(); const c = g.closest('.rk-card'), up = e.key === 'ArrowUp', o = up ? c.previousElementSibling : c.nextElementSibling;
+  if (o) { up ? c.after(o) : c.before(o); renumber(); edited(false); g.focus(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && /^pin2?$/.test(e.target.id)) { const b = $('[data-pk=setPin],[data-pk=enterPin]'); if (b) b.click(); } });
 document.addEventListener('change', e => {
   const t = e.target, D = t.dataset;
   if (S.tab !== 'make' || /^(pin2?|bid)$/.test(t.id)) return;
   if ('who' in D) { S.who = t.value; render(); if ($('#pin')) $('#pin').focus(); return; }
-  if ('proxy' in D) { S.proxy.name = t.value; S.draft = null; S.tried = false; return render(); }
+  if ('proxy' in D) { S.proxy.name = t.value; S.draft = S.step = null; S.tried = false; return render(); }
   const d = draft();
-  if (D.f) d[D.f] = t.value; else if (D.slot) d.fantasy[D.slot] = t.value; else if (D.rank) d.rank[D.rank] = t.value; else if (D.brTotal) d.bracket[D.brTotal].total = t.value; else return;
-  S.sendErr = ''; d.dirty = true; keep();
-  const next = document.activeElement && document.activeElement !== t ? document.activeElement : null;
-  const sel = next && ['f', 'slot', 'rank', 'brTotal'].filter(k => next.dataset[k]).map(k => `[data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${next.dataset[k]}"]`)[0];
-  render(); if (sel && $(sel)) $(sel).focus();                             // keep keyboard users where they were heading
+  if (D.f) d[D.f] = t.value; else if (D.brTotal) d.bracket[D.brTotal].total = t.value; else return;
+  edited(false);                                                           // no redraw, so the next tap or Tab key lands where it was aimed
 });

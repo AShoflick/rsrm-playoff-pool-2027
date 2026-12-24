@@ -2,27 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>2027 RSRM Playoff Pool</title>
 <meta name="description" content="Live standings, picks and Super Bowl squares for the 2027 RSRM Playoff Pool.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0d1b3e">
+<meta name="theme-color" content="#0e2c50">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏈</text></svg>">
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/site.css?v=41a5af6b">
+<link rel="stylesheet" href="css/site.css?v=103fc63d">
 </head>
 <body>
 <div class="banner" id="demo" hidden>Demo: last season's real scores. The entrants, picks and spreads are just for show. <a href="./">Go to the real pool</a></div>
-<header><div class="header-inner">
-  <div class="header-left"><div class="ball" aria-hidden="true">🏈</div><div>
-    <h1>2027 RSRM Playoff Pool</h1><div class="sub">Commissioner: Kenny Rogers · $100 buy-in · 100 squares</div></div></div>
-  <div class="status"><span id="updated" role="status">Loading scores…</span><span class="live-chip" id="live" hidden>LIVE</span><button class="pencil" id="pencil" title="Commissioner" aria-label="Commissioner sign-in">✏️</button></div>
+<header><div class="hd">
+  <div class="brand"><span class="ball" aria-hidden="true">🏈</span><h1>RSRM</h1><span class="live-chip" id="live" hidden>LIVE</span></div>
+  <div class="acts"><button class="pill-btn" id="make-btn">Make picks</button><button class="round" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h12M3 12h12"/></svg></button></div>
+  <div class="menu" id="menu" hidden><button data-tab="rules">Rules and dates</button><button id="pencil">Kenny's tools</button></div>
 </div></header>
 <nav class="tabs-bar"><div class="tabs-inner" role="tablist" id="tabs"></div></nav>
 <div class="due" id="due" hidden></div>
 <main class="container" id="view"><div class="empty">Loading…</div></main>
+<footer><span id="updated" role="status">Loading scores…</span></footer>
 <dialog id="gate"><form method="dialog" id="gate-form"><h2>Commissioner sign-in</h2>
   <label>Password<input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
   <label class="check"><input type="checkbox" id="pw-show"> Show password</label>
@@ -33,8 +33,8 @@
 <script src="js/espn.js?v=9972539f"></script>
 <script src="server/backend.js?v=e0160f8e"></script>
 <script src="js/api.js?v=e79778c5"></script>
-<script src="js/app.js?v=eb3df19a"></script>
-<script src="js/picks.js?v=c0250cd6"></script>
-<script src="js/commish.js?v=bf81a69c"></script>
+<script src="js/app.js?v=f33ae646"></script>
+<script src="js/picks.js?v=88658569"></script>
+<script src="js/commish.js?v=8f13755d"></script>
 </body>
 </html>

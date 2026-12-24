@@ -35,7 +35,7 @@ Run `python server/build.py` before every commit. If `js/rules.js`, `server/back
 
 ## Running the pool
 
-Press the pencil and sign in.
+Open the menu at the top right, press Kenny's tools and sign in.
 
 1. **People:** add the names, track buy-ins, reset forgotten PINs.
 2. **Weeks and dates:** set the due dates. Weeks open once the matchups are set and lock by themselves; a commissioner has to open the site once after each round so the backend gets the new matchups.
