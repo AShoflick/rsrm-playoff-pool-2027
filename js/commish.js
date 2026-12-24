@@ -11,10 +11,22 @@ $('#gate-form').onsubmit = async e => {
   e.preventDefault(); const b = $('#gate-ok'); b.disabled = true; $('#gate-err').textContent = '';
   try {
     if (!backendOn()) throw new Error("Sign-in isn't switched on yet.");
-    const o = await api('login', {password:$('#pw').value}); S.token = o.token; S.admin = o.admin; store.set(TK, S.token); $('#gate').close(); go('commish');
+    const o = await api('login', {password:$('#pw').value}); S.token = o.token; S.admin = o.admin; store.set(TK, S.token); await sync(); $('#gate').close(); go('commish');
   } catch (x) { $('#gate-err').textContent = x.message; }
   b.disabled = false; $('#pw').value = '';
 };
+// The backend can't reach ESPN itself, so whoever is signed in here passes it the matchups, kickoffs and #1 seeds.
+// Only the schedule parts of S.admin change: cfg must stay what the screen is showing (see save).
+async function sync() {
+  if (isDemo() || !backendOn() || !S.token || S.error || !S.games.length) return;
+  try {
+    if (!S.admin) S.admin = (await api('admin', {token:S.token})).admin;
+    const games = S.games.map(g => ({round:g.round, away:g.away, home:g.home, kickoff:g.kickoff})), seeds = {NFC:S.seeds.NFC, AFC:S.seeds.AFC};
+    if (JSON.stringify({games, seeds}) === JSON.stringify(S.admin.sched)) return;
+    const a = (await api('schedule', {token:S.token, games, seeds})).admin;
+    S.admin.sched = a.sched; S.admin.weeks = a.weeks; await loadPool();
+  } catch (e) { console.warn('Schedule not updated:', e.message); }
+}
 async function act(op, data, done) {
   try { const o = await api(op, {...data, token:S.token}); S.admin = o.admin; S.flash = done || ''; S.oops = ''; await reloadPool(); }
   catch (x) {
@@ -52,7 +64,7 @@ const SEC = {
   },
   weeks() {
     const c = S.admin.cfg, txt = {waiting:'Matchups not set', closed:'Closed', open:'Open now', locked:'Locked'};
-    return `<div class="card"><div class="card-h"><h2>Open and close picks</h2></div><div class="card-b">${[1, 2, 3].map(r => { const w = S.admin.weeks[r]; return `<div class="entry"><strong>Week ${r}: ${ROUNDS[r].name}</strong> <span class="sub">${txt[w.state]}${w.state === 'waiting' && c.open[r] ? ', will open by itself once they are' : ''}${w.lockAt && w.state !== 'locked' ? `, locks ${pt(w.lockAt, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} PT` : ''}</span><div class="row"><button class="btn ${c.open[r] ? '' : 'go'}" data-cm="open" data-r="${r}" ${w.state === 'locked' ? 'disabled' : ''}>${c.open[r] ? 'Close week' : 'Open week'} ${r}</button></div></div>`; }).join('')}</div></div>
+    return `<div class="card"><div class="card-h"><h2>Open and close picks</h2></div><div class="card-b">${[1, 2, 3].map(r => { const w = S.admin.weeks[r]; return `<div class="entry"><strong>Week ${r}: ${ROUNDS[r].name}</strong> <span class="sub">${txt[w.state]}${w.state === 'waiting' && c.open[r] ? ', will open once they are and you\'re signed in here' : ''}${w.lockAt && w.state !== 'locked' ? `, locks ${pt(w.lockAt, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} PT` : ''}</span><div class="row"><button class="btn ${c.open[r] ? '' : 'go'}" data-cm="open" data-r="${r}" ${w.state === 'locked' ? 'disabled' : ''}>${c.open[r] ? 'Close week' : 'Open week'} ${r}</button></div></div>`; }).join('')}</div></div>
     <div class="card"><div class="card-h"><h2>Dates</h2><span class="sub">Pacific time</span></div><div class="card-b"><div class="form">${[1, 2, 3].map(r => `<label>Week ${r} picks due<input type="datetime-local" id="due${r}" value="${isoPT(c.deadlines[r])}"></label>`).join('')}<label>Buy-in due<input id="d-buyin" value="${esc(c.dates.buyin)}"></label><label>Auction<input id="d-auction" value="${esc(c.dates.auction)}"></label></div><p class="sub" style="margin-top:10px">A week locks at its due date or first kickoff, whichever is first. If the due date comes more than four days before kickoff, only kickoff counts.</p><div class="row"><button class="btn go" data-cm="dates">Save dates</button></div></div></div>`;
   },
   people() {
@@ -76,7 +88,7 @@ const SEC = {
 const SECS = [['approve', 'Approvals'], ['weeks', 'Weeks and dates'], ['people', 'People'], ['lines', 'Spreads'], ['finale', 'Auction and grid']];
 function commishHtml() {
   if (!S.token) return '<div class="card"><div class="empty">Press the pencil at the top to sign in.</div></div>';
-  if (!S.admin) { api('admin', {token:S.token}).then(o => { S.admin = o.admin; render(); }, e => /sign in again/i.test(e.message) ? signOut(e.message) : (S.oops = e.message, $('#view').innerHTML = `<div class="note bad">${esc(e.message)}</div>`)); return '<div class="empty">Loading…</div>'; }
+  if (!S.admin) { api('admin', {token:S.token}).then(async o => { S.admin = o.admin; await sync(); render(); }, e => /sign in again/i.test(e.message) ? signOut(e.message) : (S.oops = e.message, $('#view').innerHTML = `<div class="note bad">${esc(e.message)}</div>`)); return '<div class="empty">Loading…</div>'; }
   const n = queue().length;
   return `<div class="sub-nav">${SECS.map(([k, l]) => `<button class="chip" data-sec="${k}" aria-pressed="${S.sec === k}">${l}${k === 'approve' && n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}<button class="chip" data-cm="refresh">Refresh</button><button class="chip" data-cm="out">Sign out</button></div>
   ${S.flash ? `<div class="note" role="status">${esc(S.flash)}</div>` : ''}${S.oops ? `<div class="note bad" role="alert">${esc(S.oops)}</div>` : ''}${SEC[S.sec]()}`;

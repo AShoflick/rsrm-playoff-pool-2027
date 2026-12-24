@@ -19,7 +19,7 @@ const deadline = r => {
   const d = new Date(S.pool.deadlines[r]), ks = S.games.filter(g => g.round === r && g.away && g.timeSet).map(g => new Date(g.kickoff));
   return ks.length ? new Date(Math.min(d, ...ks)) : d;
 };
-const wk = r => weekStatus(S.pool, r, S.games, Date.now(), isDemo());
+const wk = r => { const s = (S.pool.week || {})[r]; return !isDemo() && s && s.state === 'waiting' ? s : weekStatus(S.pool, r, S.games, Date.now(), isDemo()); };
 const dl = r => pt(deadline(r), {weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' PT';
 
 function rank(r) { return `<span class="rank r${r.rank}">${r.tied ? 'T' : ''}${r.rank}</span>`; }
@@ -153,6 +153,7 @@ async function refresh() {
     if (!Object.keys(S.seeds).length) S.seeds = Demo.seeds = await loadTopSeeds(S.pool, S.games).catch(() => ({}));
     if (isDemo()) S.pool = (await api('state')).pool;
     S.error = '';
+    await sync();
     $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   } catch (err) {
     console.error(err);

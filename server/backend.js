@@ -37,7 +37,7 @@ function publicState(env) {
 function adminState(env) {
   const {cfg, subs, bids, pins} = load(env), games = env.games(cfg), weeks = {};
   WEEKS.forEach(r => { weeks[r] = week(env, cfg, r, games); });
-  return {cfg, subs, bids, pins:Object.keys(pins), weeks};
+  return {cfg, subs, bids, pins:Object.keys(pins), weeks, sched:{games, seeds:env.seeds()}};
 }
 
 function throttle(env, key, max) { if ((env.recall('f|' + key) || 0) >= max) no('Too many wrong tries. Wait 15 minutes and try again.'); }
@@ -55,8 +55,10 @@ function legal(env, d, q) {
   const r = q.round; if (!WEEKS.includes(r)) no('Unknown week.');
   const games = env.games(d.cfg);
   if (week(env, d.cfg, r, games).state === 'waiting') no("This week's matchups aren't set yet.");
+  const seeds = d.cfg.topSeeds || env.seeds();
+  if (r === 1 && !(seeds.NFC && seeds.AFC)) no("The #1 seeds aren't in yet. Try again in a few minutes.");
   const e = cleanEntry(r, q.picks, q.bracket);
-  return {entry:{...e, at:env.now()}, issues:checkEntry(r, e.picks, e.bracket, games, d.cfg.topSeeds || env.seeds(d.cfg, games)), games};
+  return {entry:{...e, at:env.now()}, issues:checkEntry(r, e.picks, e.bracket, games, seeds), games};
 }
 const mine = (d, name) => ({subs:Object.fromEntries(WEEKS.map(r => [r, own(d.subs[r], name) || null])), bid:own(d.bids, name) || null});
 
@@ -64,6 +66,28 @@ const signIn = (env, exp) => `${exp}.${env.hash(`commish|${env.password()}|${exp
 function admin(env, q) {
   const exp = +String(q.token || '').split('.')[0];
   if (!env.password() || !exp || exp < env.now() || q.token !== signIn(env, exp)) no('Please sign in again.');
+}
+
+// ESPN refuses Google's servers, so a signed-in commissioner's browser passes the schedule along.
+const ready = (games, r) => games.filter(g => g.round === r && g.away && g.home);
+function cleanSchedule(q, old) {
+  const team = t => t == null ? null : Object.keys(TEAMS).includes(t) ? t : no('Bad schedule.');
+  if (!Array.isArray(q.games) || q.games.length > 20) no('Bad schedule.');
+  const games = q.games.map(g => {
+    if (!g || !own(ROUNDS, String(g.round)) || isNaN(new Date(g.kickoff))) no('Bad schedule.');
+    return {round:+g.round, away:team(g.away), home:team(g.home), kickoff:String(g.kickoff)};
+  });
+  for (const r of [1, 2, 3, 4]) {
+    const n = ready(games, r), t = n.flatMap(g => [g.away, g.home]);
+    if (games.filter(g => g.round === r).length > ROUNDS[r].games || new Set(t).size < t.length) no('Bad schedule.');
+    if (n.length < ready(old.games, r).length) no('That schedule is missing games.');
+  }
+  const field = ready(games, 1).flatMap(g => [g.away, g.home]), seeds = {};
+  for (const c of ['NFC', 'AFC']) {
+    const s = team((q.seeds || {})[c]) || old.seeds[c];
+    if (s && field.length === 12 && confOf(s) === c && !field.includes(s)) seeds[c] = s;
+  }
+  return {games, seeds};
 }
 
 const SAVE = {
@@ -110,6 +134,11 @@ const OPS = {
     return {token:signIn(env, env.now() + 7 * 864e5), admin:adminState(env)};
   },
   admin:(env, q) => { admin(env, q); return {admin:adminState(env)}; },
+  schedule:(env, q) => env.lock(() => {
+    admin(env, q);
+    env.put('sched', cleanSchedule(q, {games:env.games(), seeds:env.seeds()}));
+    return {admin:adminState(env)};
+  }),
   decide:(env, q) => env.lock(() => {
     admin(env, q);
     const d = load(env);
@@ -155,11 +184,11 @@ function handle(env, q) {
 function gasEnv() {
   const props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
   const book = SpreadsheetApp.getActiveSpreadsheet(), data = book.getSheetByName('Data'), logs = book.getSheetByName('Log');
-  let rows = null;                                // key -> row number
+  let rows = null, last = null;                   // key -> row number, and the data as last read
   const read = () => {
     const n = data.getLastRow(), v = n ? data.getRange(1, 1, n, 2).getValues() : [], out = {}; rows = {};
     v.forEach(([k, j], i) => { if (k) { rows[k] = i + 1; out[k] = JSON.parse(j); } });
-    return out;
+    return last = out;
   };
   const env = {
     noLock:false, now:() => Date.now(), all:read, defaults:() => JSON.parse(JSON.stringify(DEFAULTS)), oops:e => console.error(e.stack || e),
@@ -167,32 +196,16 @@ function gasEnv() {
       if (!rows) read();
       if (!rows[k]) rows[k] = Object.keys(rows).reduce((m, x) => Math.max(m, rows[x]), 0) + 1;
       data.getRange(rows[k], 1, 1, 3).setNumberFormat('@').setValues([[k, JSON.stringify(v), new Date().toISOString()]]);
-      cache.remove('state');
+      last = null; cache.remove('state');
     },
-    del(k) { if (!rows) read(); if (rows[k]) { data.deleteRow(rows[k]); rows = null; } cache.remove('state'); },
+    del(k) { if (!rows) read(); if (rows[k]) { data.deleteRow(rows[k]); rows = null; } last = null; cache.remove('state'); },
     log(who, what, v) { logs.appendRow([new Date().toISOString(), who, what, JSON.stringify(v)]); },
     recall:k => JSON.parse(cache.get(k) || 'null'), remember:(k, v, s) => cache.put(k, JSON.stringify(v), s),
     password:() => props.getProperty('COMMISH_PASSWORD') || '',
     hash:s => Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(s, props.getProperty('SECRET'))),
     lock(fn) { const l = LockService.getScriptLock(); if (!l.tryLock(20000)) no('The pool is busy. Try again in a moment.'); try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { l.releaseLock(); } },
-    games(cfg) {                                  // matchups and kickoffs, falling back to the last copy if ESPN is down
-      const hit = env.recall('sched'); if (hit) return hit;
-      try {
-        const res = UrlFetchApp.fetchAll([1, 2, 3, 4, 5].map(w => ({url:`${ESPN}scoreboard?seasontype=3&week=${w}&dates=${cfg.season}`, muteHttpExceptions:true})));
-        const seen = {}, g = [];
-        res.forEach((r, i) => {
-          if (r.getResponseCode() !== 200) { if (i < 3) throw new Error('ESPN ' + r.getResponseCode()); return; }
-          (JSON.parse(r.getContentText()).events || []).forEach(ev => { const x = toGame(ev); if (x && !seen[x.id]) { seen[x.id] = 1; g.push({round:x.round, away:x.away, home:x.home, kickoff:x.kickoff}); } });
-        });
-        env.remember('sched', g, 300); props.setProperty('SCHEDULE', JSON.stringify(g));
-        return g;
-      } catch (e) { console.error(e); const g = JSON.parse(props.getProperty('SCHEDULE') || '[]'); env.remember('sched', g, 60); return g; }
-    },
-    seeds(cfg, games) {
-      const hit = env.recall('seeds'); if (hit) return hit;
-      const s = seedsFrom(JSON.parse(UrlFetchApp.fetch(STANDINGS + cfg.season).getContentText()), games);
-      env.remember('seeds', s, 3600); return s;
-    },
+    games:() => ((last || read()).sched || {}).games || [],
+    seeds:() => ((last || read()).sched || {}).seeds || {},
   };
   return env;
 }
@@ -216,6 +229,5 @@ function setup() {
   const b = SpreadsheetApp.getActiveSpreadsheet();
   if (!b.getSheetByName('Data')) b.insertSheet('Data');
   if (!b.getSheetByName('Log')) b.insertSheet('Log').appendRow(['When', 'Who', 'What', 'Details']);
-  gasEnv().games(DEFAULTS);
   console.log(p.getProperty('COMMISH_PASSWORD') ? 'Ready.' : 'Almost ready: add a script property named COMMISH_PASSWORD.');
 }

@@ -14,12 +14,14 @@ The whole pool in one web app: picks, approvals, live scoring, the auction and t
 | The data | A private Google Sheet | Entries, settings and a log of every change |
 | Scores | ESPN's public feed | Live scoring in each visitor's browser |
 
+ESPN refuses requests from Google's servers, so the backend gets matchups and kickoff times from the commissioner's browser whenever they're signed in.
+
 `js/rules.js` holds the rules and runs in both places, so the app and the backend always agree.
 
 ## Connecting the backend (once)
 
 1. Create a blank Google Sheet, then choose Extensions > Apps Script. Paste all of `server/Code.gs` over what's there.
-2. In Project Settings, turn on "Show appsscript.json", then paste `server/appsscript.json` over that file. It limits the script to this one Sheet and ESPN.
+2. In Project Settings, turn on "Show appsscript.json", then paste `server/appsscript.json` over that file. It limits the script to this one Sheet.
 3. Still in Project Settings, add a script property named `COMMISH_PASSWORD` with the commissioner password. **Never put the password in this repo: it's public.**
 4. In the editor, choose `setup` and press Run, then approve Google's permission screen.
 5. Deploy > New deployment > Web app. Execute as **Me**, access **Anyone**.
