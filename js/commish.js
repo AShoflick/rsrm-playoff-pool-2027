@@ -25,7 +25,8 @@ async function act(op, data, done) {
   }
   scrollTo(0, 0);
 }
-const save = (patch, done) => act('save', {patch}, done);
+// base is what this screen was showing, so the backend can tell if another commissioner got there first.
+const save = (patch, done) => act('save', {patch, base:Object.fromEntries(Object.keys(patch).map(k => [k, S.admin.cfg[k]]))}, done);
 
 function rnd(n) { const a = new Uint32Array(1), lim = Math.floor(2 ** 32 / n) * n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }

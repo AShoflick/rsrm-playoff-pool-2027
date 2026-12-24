@@ -539,6 +539,8 @@ const OPS = {
   save:(env, q) => env.lock(() => {
     admin(env, q);
     const raw = env.all(), cfg = {...(raw.config || {})}, before = load(env);
+    const same = (a, b) => JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b);
+    for (const k of Object.keys(q.patch || {})) if (!same(before.cfg[k], (q.base || {})[k])) no('Someone else just changed this, so yours was not saved. The latest version is below. Make your change again if you still need it.');
     for (const [k, v] of Object.entries(q.patch || {})) { if (!own(SAVE, k)) no('Unknown setting.'); cfg[k] = SAVE[k](v); }
     if (cfg.entrants) before.cfg.entrants.filter(n => !cfg.entrants.includes(n)).forEach(n => {
       [...WEEKS.map(r => subKey(r, n)), 'pin|' + n, 'bid|' + n].forEach(k => { if (own(raw, k)) env.del(k); });
