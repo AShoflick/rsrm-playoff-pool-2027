@@ -154,7 +154,7 @@ function handle(env, q) {
 // ── Google Apps Script plumbing ──────────────────────────────────────────────
 function gasEnv() {
   const props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
-  const book = SpreadsheetApp.openById(props.getProperty('SHEET_ID')), data = book.getSheetByName('Data'), logs = book.getSheetByName('Log');
+  const book = SpreadsheetApp.getActiveSpreadsheet(), data = book.getSheetByName('Data'), logs = book.getSheetByName('Log');
   let rows = null;                                // key -> row number
   const read = () => {
     const n = data.getLastRow(), v = n ? data.getRange(1, 1, n, 2).getValues() : [], out = {}; rows = {};
@@ -209,14 +209,13 @@ function doPost(e) {
   return reply(q && q.op === 'state' ? cachedState() : handle(gasEnv(), q));
 }
 // Run once from the Apps Script editor. Safe to run again.
+// The script lives inside the pool's Sheet, so that is the only file Google lets it touch.
 function setup() {
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('SECRET')) p.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
-  if (!p.getProperty('SHEET_ID')) {
-    const b = SpreadsheetApp.create('RSRM Playoff Pool 2027 (private data)');
-    b.getSheets()[0].setName('Data'); b.insertSheet('Log').appendRow(['When', 'Who', 'What', 'Details']);
-    p.setProperty('SHEET_ID', b.getId());
-  }
+  const b = SpreadsheetApp.getActiveSpreadsheet();
+  if (!b.getSheetByName('Data')) b.insertSheet('Data');
+  if (!b.getSheetByName('Log')) b.insertSheet('Log').appendRow(['When', 'Who', 'What', 'Details']);
   gasEnv().games(DEFAULTS);
   console.log(p.getProperty('COMMISH_PASSWORD') ? 'Ready.' : 'Almost ready: add a script property named COMMISH_PASSWORD.');
 }

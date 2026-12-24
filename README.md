@@ -18,11 +18,14 @@ The whole pool in one web app: picks, approvals, live scoring, the auction and t
 
 ## Connecting the backend (once)
 
-1. At [script.google.com](https://script.google.com), create a project, delete what's there, and paste in all of `server/Code.gs`.
-2. In Project Settings, add a script property named `COMMISH_PASSWORD` with the commissioner password. **Never put the password in this repo: it's public.**
-3. In the editor, choose `setup` and press Run. Google asks for permission to manage the pool's Sheet and fetch ESPN's schedule.
-4. Deploy > New deployment > Web app. Execute as **Me**, access **Anyone**.
-5. Put the web app's URL in `js/config.js` and commit.
+1. Create a blank Google Sheet, then choose Extensions > Apps Script. Paste all of `server/Code.gs` over what's there.
+2. In Project Settings, turn on "Show appsscript.json", then paste `server/appsscript.json` over that file. It limits the script to this one Sheet and ESPN.
+3. Still in Project Settings, add a script property named `COMMISH_PASSWORD` with the commissioner password. **Never put the password in this repo: it's public.**
+4. In the editor, choose `setup` and press Run, then approve Google's permission screen.
+5. Deploy > New deployment > Web app. Execute as **Me**, access **Anyone**.
+6. Put the web app's URL in `js/config.js`, run the build and commit.
+
+More than one commissioner: share the password. To give someone the backend too, share the Sheet with them as an editor.
 
 Whoever owns that Google account can open the Sheet, and so can see picks early.
 
