@@ -40,5 +40,5 @@ Press the pencil and sign in.
 1. **People:** add the names, track buy-ins, reset forgotten PINs.
 2. **Weeks and dates:** open a week when picks can come in. It locks itself.
 3. **Approvals:** approve entries or send them back with a note.
-4. **Spreads:** enter Yahoo's closing line at each kickoff.
+4. **Spreads:** full-game lines come from ESPN by themselves. Enter only the two first-half lines in week 3, or a line you want to replace.
 5. **Auction and grid:** open bidding, award the square, draw the grid.

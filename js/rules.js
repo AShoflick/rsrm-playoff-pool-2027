@@ -109,7 +109,8 @@ function assignSlots(credits, posOf) {
 }
 
 // ── Lines ────────────────────────────────────────────────────────────────────
-// A line is {fav:'BUF', pts:3.5}; pts 0 is a pick'em. Yahoo lines come from pool.json.
+// A line is {fav:'BUF', pts:3.5}; pts 0 is a pick'em. ESPN's full-game line is used automatically.
+// A line the commissioner enters wins over it. ESPN has no first-half lines, so week 3's are always entered.
 function parseEspnLine(details) {
   if (!details) return null;
   if (/^(even|pk|pick)/i.test(details)) return {fav:null, pts:0};
@@ -177,7 +178,7 @@ function scorePickem(round, pool, games) {
   const n = round === 3 ? rg.length * 2 : rg.length;
   const picks = (pool.picks || {})[round] || {};
   let state = stateOf(rg, ROUNDS[round].games);
-  const missing = rg.filter(g => !(lineFor(g, pool) || {}).official || (round === 3 && !lineFor(g, pool, true)));
+  const missing = rg.filter(g => !lineFor(g, pool) || (round === 3 && !lineFor(g, pool, true)));
   const provisional = state === 'final' && missing.length > 0;
   if (provisional) state = 'live';
   const allDone = rg.length >= ROUNDS[round].games && rg.every(g => g.done);

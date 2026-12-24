@@ -71,7 +71,7 @@ function makeHtml() {
     const b = t => `<button class="chip" data-side="${k}" data-team="${t}" aria-pressed="${d.side[k] === t}">${esc(teamName(t))}</button>`;
     return `<div class="pick"><div class="cap">${h ? 'FIRST HALF: ' : r === 3 ? 'FINAL SCORE: ' : ''}${esc(lineTxt(l))} · ${when(g)}</div>${b(g.away)}${b(g.home)}<label>Points<select data-rank="${k}"><option value="">–</option>${Array.from({length:n}, (_, i) => n - i).map(v => `<option ${+d.rank[k] === v ? 'selected' : ''} ${Object.entries(d.rank).some(([q, w]) => q !== k && +w === v) ? 'disabled' : ''}>${v}</option>`).join('')}</select></label></div>`;
   }).join('')}<div class="form" style="margin-top:12px"><label>Tiebreaker: team that beats the spread by the most<select data-f="tbTeam">${opts(d.tbTeam, () => false)}</select></label><label>…and by how many points<input type="number" inputmode="decimal" min="0" step="0.5" data-f="tbPts" value="${esc(d.tbPts)}"></label></div>
-  <p class="sub" style="margin-top:10px">Lines move. Only the closing Yahoo line at kickoff counts, whatever it says here.</p></div></div>
+  <p class="sub" style="margin-top:10px">Lines move. Only the closing line at kickoff counts, whatever it says here.</p></div></div>
   ${r === 1 ? ['NFC', 'AFC'].map((c, i) => {
     const b = d.bracket[c], seed = S.seeds[c], ct = teams.filter(t => confOf(t) === c);
     const rival = t => { const g = sl.map(x => x.g).find(g => g.away === t || g.home === t); return g && (g.away === t ? g.home : g.away); };
