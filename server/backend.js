@@ -21,7 +21,7 @@ function load(env) {
 const week = (env, cfg, r, games) => weekStatus(cfg, r, games, env.now(), env.noLock);
 
 function publicState(env) {
-  const {cfg, subs} = load(env), games = env.games(cfg), out = {...cfg, picks:{}, brackets:{}, week:{}, sent:{}, waiting:{}};
+  const {cfg, subs, pins} = load(env), games = env.games(cfg), out = {...cfg, picks:{}, brackets:{}, week:{}, sent:{}, waiting:{}, joined:cfg.entrants.filter(n => own(pins, n))};
   delete out.paid;
   for (const r of WEEKS) {
     out.week[r] = week(env, cfg, r, games);
@@ -62,6 +62,7 @@ function legal(env, d, q) {
 }
 const mine = (d, name) => ({subs:Object.fromEntries(WEEKS.map(r => [r, own(d.subs[r], name) || null])), bid:own(d.bids, name) || null});
 
+const SIGNED_IN = 90 * 864e5;                    // long enough to last from December through the Super Bowl
 const signIn = (env, exp) => `${exp}.${env.hash(`commish|${env.password()}|${exp}`)}`;
 function admin(env, q) {
   const exp = +String(q.token || '').split('.')[0];
@@ -101,7 +102,7 @@ const SAVE = {
   auction(v) { if (v && !(v.winner && +v.amount > 0)) no('The auction needs a winner and an amount.'); return v ? {winner:String(v.winner), amount:+v.amount} : null; },
   deadlines(v) { WEEKS.forEach(r => { if (isNaN(new Date(v[r]))) no(`Week ${r} needs a due date.`); }); return {1:v[1], 2:v[2], 3:v[3]}; },
 };
-['paid', 'lines', 'positions', 'topSeeds', 'grid', 'dates', 'open', 'auctionOpen', 'commish'].forEach(k => { SAVE[k] = v => v; });
+['paid', 'lines', 'positions', 'topSeeds', 'grid', 'dates', 'closed', 'auctionOpen', 'commish'].forEach(k => { SAVE[k] = v => v; });
 
 const OPS = {
   state:env => ({pool:publicState(env)}),
@@ -109,14 +110,19 @@ const OPS = {
   submit:(env, q) => env.lock(() => {
     const d = load(env), setPin = player(env, d, q), L = legal(env, d, q), w = week(env, d.cfg, q.round, L.games).state;
     if (w === 'locked') no('Too late: this week is locked.');
-    if (w !== 'open') no("Kenny hasn't opened this week yet.");
+    if (w !== 'open') no("Kenny has closed this week for now.");
     if (L.issues.length) return {ok:false, issues:L.issues};
     const s = own(d.subs[q.round], q.name) || {};
     env.put(subKey(q.round, q.name), {approved:s.approved || null, pending:L.entry, note:null});
     env.log(q.name, `sent week ${q.round}`, L.entry); setPin();
     return {ok:true, mine:mine(load(env), q.name)};
   }),
-  mine:(env, q) => { const d = load(env); player(env, d, q); return {mine:mine(d, q.name), known:!!own(d.pins, q.name)}; },
+  mine:(env, q) => { const d = load(env); player(env, d, q); if (!own(d.pins, q.name)) no('Set your PIN first.'); return {mine:mine(d, q.name)}; },
+  setPin:(env, q) => env.lock(() => {
+    const d = load(env); if (own(d.pins, q.name)) no('That name already has a PIN. If it isn\'t yours, tell Kenny and he can reset it.');
+    player(env, d, q)(); env.log(q.name, 'set a PIN', {});
+    return {mine:mine(d, q.name)};
+  }),
   bid:(env, q) => env.lock(() => {
     const d = load(env), setPin = player(env, d, q), a = q.amount;
     if (!d.cfg.auctionOpen || d.cfg.auction) no("The auction isn't open.");
@@ -131,7 +137,7 @@ const OPS = {
     if (!env.password()) no('No commissioner password is set up yet.');
     throttle(env, '#commish', 10);
     if (String(q.password || '') !== env.password()) { strike(env, '#commish'); no('Wrong password.'); }
-    return {token:signIn(env, env.now() + 7 * 864e5), admin:adminState(env)};
+    return {token:signIn(env, env.now() + SIGNED_IN), admin:adminState(env)};
   },
   admin:(env, q) => { admin(env, q); return {admin:adminState(env)}; },
   schedule:(env, q) => env.lock(() => {

@@ -17,12 +17,8 @@
     "buyin": "January 6, 11:59 am",
     "auction": "Opens Monday, January 25. Closes Wednesday, January 27, 5:00 pm"
   },
-  "open": {
-    "1": false,
-    "2": false,
-    "3": false
-  },
   "auctionOpen": false,
   "paid": [],
-  "commish": "Kenny Rogers"
+  "commish": "Kenny Rogers",
+  "closed": {}
 }

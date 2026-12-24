@@ -87,3 +87,11 @@ dialog h2{margin-bottom:12px}
 .kv{font-size:13px;margin-top:6px}.kv b{color:var(--muted);font-weight:500}
 .count{background:var(--gold);color:#241a00;border-radius:20px;padding:0 8px;font-size:12px;margin-left:6px}
 @media(max-width:600px){.header-inner{position:relative;padding-right:50px;gap:4px}.pencil{position:absolute;right:0;top:16px}}
+.due{background:var(--surface2);border-bottom:1px solid var(--border)}
+.due-inner{max-width:1100px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:14px}
+.due-inner>div{flex:1 1 240px}.due .soon{color:var(--red)}
+.tag{font-size:12px;border:1px solid var(--border2);border-radius:20px;padding:3px 10px;color:var(--muted)}
+.tag.todo,.tag.wait{color:var(--gold);border-color:var(--gold)}.tag.ok{color:var(--teal);border-color:var(--teal)}
+.whoami{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;font-size:14px}
+.card-b .todo-list{list-style:none;padding:0;margin:0}.todo-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--border)}.todo-list li:first-child{border:0}
+.missing{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0}

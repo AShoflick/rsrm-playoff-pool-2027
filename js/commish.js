@@ -18,6 +18,7 @@ $('#gate-form').onsubmit = async e => {
 // The backend can't reach ESPN itself, so whoever is signed in here passes it the matchups, kickoffs and #1 seeds.
 // Only the schedule parts of S.admin change: cfg must stay what the screen is showing (see save).
 async function sync() {
+  await pull();
   if (isDemo() || !backendOn() || !S.token || S.error || !S.games.length) return;
   try {
     if (!S.admin) S.admin = (await api('admin', {token:S.token})).admin;
@@ -26,6 +27,16 @@ async function sync() {
     const a = (await api('schedule', {token:S.token, games, seeds})).admin;
     S.admin.sched = a.sched; S.admin.weeks = a.weeks; await loadPool();
   } catch (e) { console.warn('Schedule not updated:', e.message); }
+}
+// Picks up entries, bids and PINs that arrived since the last look. Settings stay as shown, for the same reason.
+async function pull() {
+  if (!S.token || !S.admin) return;
+  const token = S.token;
+  try {
+    const a = (await api('admin', {token})).admin; if (S.token !== token || !S.admin) return;
+    const was = JSON.stringify([S.admin.subs, S.admin.weeks]); for (const k of ['subs', 'bids', 'pins', 'weeks', 'sched']) S.admin[k] = a[k];
+    if (S.tab === 'commish' && S.sec === 'approve' && was !== JSON.stringify([a.subs, a.weeks])) render();
+  } catch (e) { if (/sign in again/i.test(e.message)) signOut(S.tab === 'commish' ? e.message : ''); }
 }
 async function act(op, data, done) {
   try { const o = await api(op, {...data, token:S.token}); S.admin = o.admin; S.flash = done || ''; S.oops = ''; await reloadPool(); }
@@ -51,20 +62,45 @@ function entryHtml(e, r) {
 const queue = () => [1, 2, 3].flatMap(r => Object.entries(S.admin.subs[r]).filter(([, s]) => s.pending).map(([name, s]) => ({r, name, s}))).sort((a, b) => a.s.pending.at - b.s.pending.at);
 const isoPT = d => new Date(+new Date(d) - 8 * 36e5).toISOString().slice(0, 16);       // January and February are always UTC-8
 
+// What Kenny should do next, worked out from where the pool is.
+function todos() {
+  const A = S.admin, c = A.cfg, out = [], add = (t, b, sec, r) => out.push({t, b, sec, r}), list = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+  const s = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, has = (r, n) => { const x = A.subs[r][n]; return x && (x.approved || x.pending); };
+  if (!c.entrants.length) add("Add everyone's names", 'Add names', 'people');
+  const off = [1, 2, 3].filter(r => { const ks = S.games.filter(g => g.round === r).map(g => +new Date(g.kickoff)), due = +new Date(c.deadlines[r]); return ks.length && A.weeks[r].state !== 'locked' && Math.min(...ks) - due > 4 * 864e5; });
+  if (off.length && !isDemo()) add(`The week ${list(off)} due date${off.length > 1 ? 's are' : ' is'} too early for the NFL schedule`, 'Fix dates', 'weeks');
+  const q = queue().length; if (q) add(`${s(q, 'entry').replace('entrys', 'entries')} to approve`, 'Review', 'approve');
+  for (const r of [1, 2, 3]) if (A.weeks[r].state === 'open' && c.entrants.length) {
+    if (c.entrants.includes(c.commish) && !has(r, c.commish)) add(`Send your own week ${r} picks before looking at anyone else's`, 'Make picks', 'make', r);
+    const w = c.entrants.filter(n => n !== c.commish && !has(r, n)).length; if (w) add(`Week ${r} is open. Make sure the group knows: ${s(w, 'person').replace('persons', 'people')} still to send`, "See who's missing", 'approve');
+  }
+  const G = S.games.filter(g => g.round < 4 && g.away && g.home), begun = g => Date.now() >= +new Date(g.kickoff);
+  const half = G.filter(g => g.round === 3 && begun(g) && !lineFor(g, c, true)).length, full = G.filter(g => begun(g) && !lineFor(g, c)).length;
+  if (half) add(`Enter ${s(half, 'first-half spread')}`, 'Enter', 'lines');
+  if (full) add(`ESPN is missing ${s(full, 'spread')}`, 'Enter', 'lines');
+  const u = S.games.flatMap(g => g.unknown || []).length; if (u) add(`Tell the site what position ${s(u, 'scorer')} played`, 'Fix', 'lines');
+  if (S.scored.comps.every(x => x.state === 'final')) {
+    if (!c.auction) add(c.auctionOpen ? 'Close bidding when time is up' : Object.keys(A.bids).length ? 'Award the 100th square' : 'Open bidding for the 100th square', 'Go', 'finale');
+    else if (!c.grid) add('Draw the Super Bowl grid', 'Go', 'finale');
+  }
+  return out;
+}
+function todoHtml() {
+  const t = todos();
+  return `<div class="card"><div class="card-h"><h2>Your to-do list</h2></div><div class="card-b">${t.length ? `<ul class="todo-list">${t.map(x => `<li><span>${esc(x.t)}</span><button class="btn" ${x.sec === 'make' ? `data-tab="make" data-mk="${x.r}"` : `data-sec="${x.sec}"`}>${x.b}</button></li>`).join('')}</ul>` : "<p>Nothing to do right now.</p>"}</div></div>`;
+}
+
+const who = x => `data-n="${esc(x.name)}" data-r="${x.r}" data-at="${x.s.pending.at}"`;
 const SEC = {
   approve() {
-    const q = queue(), A = S.admin, me = A.cfg.commish;
-    const mineIn = r => { const s = A.subs[r][me]; return s && (s.approved || s.pending); };
+    const q = queue(), A = S.admin;
     const openNow = [1, 2, 3].filter(r => A.weeks[r].state === 'open');
-    const nag = openNow.filter(r => A.cfg.entrants.includes(me) && !mineIn(r));
-    return `${nag.length ? `<div class="note warn">Your own week ${nag.join(', ')} picks aren't in. Send yours before looking at anyone else's.</div>` : ''}
-    <div class="card"><div class="card-h"><h2>Waiting for approval</h2>${q.length > 1 ? '<button class="btn go" data-cm="all">Approve all</button>' : ''}</div><div class="card-b">${q.length ? q.map((x, i) => `<div class="entry"><strong>${esc(x.name)}</strong> <span class="sub">week ${x.r}, sent ${pt(x.s.pending.at, {weekday:'short', hour:'numeric', minute:'2-digit'})} PT${x.s.approved ? ', replaces approved picks' : ''}. Passed every rule check.</span><details><summary>See the picks</summary>${entryHtml(x.s.pending, x.r)}</details><div class="row"><button class="btn go" data-cm="ok" data-i="${i}">Approve</button><button class="btn" data-cm="back" data-i="${i}">Send back</button></div></div>`).join('') : '<p class="muted">Nothing waiting.</p>'}</div></div>
-    ${[1, 2, 3].map(r => { const a = A.cfg.entrants.filter(n => (A.subs[r][n] || {}).approved), w = A.cfg.entrants.filter(n => !a.includes(n) && !(A.subs[r][n] || {}).pending); return a.length || openNow.includes(r) ? `<div class="card"><div class="card-h"><h2>Week ${r}</h2><span class="sub">${a.length} of ${A.cfg.entrants.length} approved</span></div><div class="card-b"><p>${w.length ? '<strong>Still missing:</strong> ' + esc(w.join(', ')) : 'Nobody is missing.'}</p></div></div>` : ''; }).join('')}
-    <div class="card"><div class="card-b"><p>Someone can't use the site? Enter their picks yourself, even after the lock.</p><div class="row"><button class="btn" data-cm="proxy">Enter picks for someone</button></div></div></div>`;
+    return `<div class="card"><div class="card-h"><h2>Waiting for approval</h2>${q.length > 1 ? '<button class="btn go" data-cm="all">Approve all</button>' : ''}</div><div class="card-b">${q.length ? q.map(x => `<div class="entry"><strong>${esc(x.name)}</strong> <span class="sub">week ${x.r}, sent ${pt(x.s.pending.at, {weekday:'short', hour:'numeric', minute:'2-digit'})} PT${x.s.approved ? ', replaces approved picks' : ''}. Passed every rule check.</span><details><summary>See the picks</summary>${entryHtml(x.s.pending, x.r)}</details><div class="row"><button class="btn go" data-cm="ok" ${who(x)}>Approve</button><button class="btn" data-cm="back" ${who(x)}>Send back</button></div></div>`).join('') : '<p class="muted">Nothing waiting.</p>'}</div></div>
+    ${[1, 2, 3].map(r => { const a = A.cfg.entrants.filter(n => (A.subs[r][n] || {}).approved), w = A.cfg.entrants.filter(n => !a.includes(n) && !(A.subs[r][n] || {}).pending); return a.length || openNow.includes(r) ? `<div class="card"><div class="card-h"><h2>Week ${r}</h2><span class="sub">${a.length} of ${A.cfg.entrants.length} approved</span></div><div class="card-b"><p>${w.length ? `<strong>Still missing: ${w.length}</strong>` : 'Nobody is missing.'}</p>${w.map(n => `<div class="missing"><span>${esc(n)}</span><button class="btn" data-cm="proxy" data-n="${esc(n)}" data-r="${r}">Enter their picks</button></div>`).join('')}</div></div>` : ''; }).join('')}`;
   },
   weeks() {
-    const c = S.admin.cfg, txt = {waiting:'Matchups not set', closed:'Closed', open:'Open now', locked:'Locked'};
-    return `<div class="card"><div class="card-h"><h2>Open and close picks</h2></div><div class="card-b">${[1, 2, 3].map(r => { const w = S.admin.weeks[r]; return `<div class="entry"><strong>Week ${r}: ${ROUNDS[r].name}</strong> <span class="sub">${txt[w.state]}${w.state === 'waiting' && c.open[r] ? ', will open once they are and you\'re signed in here' : ''}${w.lockAt && w.state !== 'locked' ? `, locks ${pt(w.lockAt, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} PT` : ''}</span><div class="row"><button class="btn ${c.open[r] ? '' : 'go'}" data-cm="open" data-r="${r}" ${w.state === 'locked' ? 'disabled' : ''}>${c.open[r] ? 'Close week' : 'Open week'} ${r}</button></div></div>`; }).join('')}</div></div>
+    const c = S.admin.cfg, txt = {waiting:'Opens by itself once the matchups are set', closed:'Closed by you', open:'Open now', locked:'Locked'};
+    return `<div class="card"><div class="card-h"><h2>Weeks</h2></div><div class="card-b"><p>Weeks open and lock by themselves. After each round, open this site once so it picks up the new matchups, then let the group know.</p>${[1, 2, 3].map(r => { const w = S.admin.weeks[r]; return `<div class="entry"><strong>Week ${r}: ${ROUNDS[r].name}</strong> <span class="sub">${w.state === 'waiting' && (c.closed || {})[r] ? 'Will stay closed until you reopen it' : txt[w.state]}${w.lockAt && w.state !== 'locked' ? `, locks ${pt(w.lockAt, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} PT` : ''}</span><div class="row"><button class="btn ${(c.closed || {})[r] ? 'go' : ''}" data-cm="toggle" data-r="${r}" ${w.state === 'locked' ? 'disabled' : ''}>${(c.closed || {})[r] ? 'Reopen week' : 'Close week'} ${r}</button></div></div>`; }).join('')}</div></div>
     <div class="card"><div class="card-h"><h2>Dates</h2><span class="sub">Pacific time</span></div><div class="card-b"><div class="form">${[1, 2, 3].map(r => `<label>Week ${r} picks due<input type="datetime-local" id="due${r}" value="${isoPT(c.deadlines[r])}"></label>`).join('')}<label>Buy-in due<input id="d-buyin" value="${esc(c.dates.buyin)}"></label><label>Auction<input id="d-auction" value="${esc(c.dates.auction)}"></label></div><p class="sub" style="margin-top:10px">A week locks at its due date or first kickoff, whichever is first. If the due date comes more than four days before kickoff, only kickoff counts.</p><div class="row"><button class="btn go" data-cm="dates">Save dates</button></div></div></div>`;
   },
   people() {
@@ -90,17 +126,17 @@ function commishHtml() {
   if (!S.token) return '<div class="card"><div class="empty">Press the pencil at the top to sign in.</div></div>';
   if (!S.admin) { api('admin', {token:S.token}).then(async o => { S.admin = o.admin; await sync(); render(); }, e => /sign in again/i.test(e.message) ? signOut(e.message) : (S.oops = e.message, $('#view').innerHTML = `<div class="note bad">${esc(e.message)}</div>`)); return '<div class="empty">Loading…</div>'; }
   const n = queue().length;
-  return `<div class="sub-nav">${SECS.map(([k, l]) => `<button class="chip" data-sec="${k}" aria-pressed="${S.sec === k}">${l}${k === 'approve' && n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}<button class="chip" data-cm="refresh">Refresh</button><button class="chip" data-cm="out">Sign out</button></div>
-  ${S.flash ? `<div class="note" role="status">${esc(S.flash)}</div>` : ''}${S.oops ? `<div class="note bad" role="alert">${esc(S.oops)}</div>` : ''}${SEC[S.sec]()}`;
+  return `<div class="sub-nav">${SECS.map(([k, l]) => `<button class="chip" data-sec="${k}" aria-pressed="${S.sec === k}">${l}${k === 'approve' && n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}<button class="chip" data-cm="proxy">Enter picks for someone</button><button class="chip" data-cm="refresh">Refresh</button><button class="chip" data-cm="out">Sign out</button></div>
+  ${S.flash ? `<div class="note" role="status">${esc(S.flash)}</div>` : ''}${S.oops ? `<div class="note bad" role="alert">${esc(S.oops)}</div>` : ''}${todoHtml()}${SEC[S.sec]()}`;
 }
 const pick = x => ({name:x.name, round:x.r, at:x.s.pending.at});
 const CM = {
   out() { signOut(); }, refresh() { return act('admin', {}, 'Up to date.'); },
-  ok(b) { const x = queue()[b.dataset.i]; return act('decide', {items:[{...pick(x), ok:true}]}, `Approved ${x.name}, week ${x.r}.`); },
+  ok(b) { const D = b.dataset; return act('decide', {items:[{name:D.n, round:+D.r, at:+D.at, ok:true}]}, `Approved ${D.n}, week ${D.r}.`); },
   all() { const q = queue(); if (confirm(`Approve all ${q.length} entries?`)) return act('decide', {items:q.map(x => ({...pick(x), ok:true}))}, `Approved ${q.length} entries.`); },
-  back(b) { const x = queue()[b.dataset.i], note = prompt(`What should ${x.name} fix? They'll see this note.`); if (note !== null) return act('decide', {items:[{...pick(x), ok:false, note}]}, `Sent back to ${x.name}.`); },
-  proxy() { S.proxy = true; S.draft = null; S.tried = false; S.sendErr = ''; go('make'); },
-  open(b) { const r = b.dataset.r, open = {...S.admin.cfg.open}; open[r] = !open[r]; return save({open}, open[r] ? `Week ${r} is open. Let everyone know.` : `Week ${r} is closed.`); },
+  back(b) { const D = b.dataset, note = prompt(`What should ${D.n} fix? They'll see this note.`); if (note !== null) return act('decide', {items:[{name:D.n, round:+D.r, at:+D.at, ok:false, note}]}, `Sent back to ${D.n}.`); },
+  proxy(b) { S.proxy = {name:b.dataset.n || ''}; if (b.dataset.r) S.mk = +b.dataset.r; S.draft = null; S.tried = false; S.sendErr = ''; go('make'); },
+  toggle(b) { const r = b.dataset.r, closed = {...S.admin.cfg.closed}; if (closed[r]) delete closed[r]; else closed[r] = true; return save({closed}, closed[r] ? `Week ${r} is closed.` : `Week ${r} isn't closed any more.`); },
   dates() { const v = r => $('#due' + r).value; if (![1, 2, 3].every(v)) { S.oops = 'Fill in all three due dates.'; return render(); } return save({deadlines:Object.fromEntries([1, 2, 3].map(r => [r, v(r) + ':00-08:00'])), dates:{buyin:$('#d-buyin').value.trim(), auction:$('#d-auction').value.trim()}}, 'Dates saved.'); },
   ents() {
     const list = $('#ents').value.split('\n').map(s => s.trim()).filter(Boolean), A = S.admin;

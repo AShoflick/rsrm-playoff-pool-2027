@@ -390,19 +390,23 @@ function seedsFrom(standings, games) {
 }
 
 // ── When a week is open ──────────────────────────────────────────────────────
-// waiting: matchups not set. closed: Kenny hasn't opened it. open: taking picks. locked: too late, picks go public.
+// waiting: matchups not set. open: taking picks, from the moment they are. closed: Kenny paused it. locked: too late, picks go public.
 // Locks at the due date or first kickoff, whichever is first. A due date more than
 // four days before kickoff can't be real (no matchups yet), so then only kickoff counts.
+function lockTime(cfg, round, games) {
+  const ks = games.filter(g => g.round === round).map(g => +new Date(g.kickoff)), due = +new Date(cfg.deadlines[round]);
+  const first = ks.length ? Math.min(...ks) : due;
+  return due < first && first - due < 4 * 864e5 ? due : first;
+}
 function weekStatus(cfg, round, games, now, noLock) {
   const rg = games.filter(g => g.round === round && g.away && g.home);
   if (rg.length < ROUNDS[round].games) return {state:'waiting', lockAt:null};
-  const first = Math.min(...rg.map(g => +new Date(g.kickoff))), due = +new Date(cfg.deadlines[round]);
-  const lockAt = due < first && first - due < 4 * 864e5 ? due : first;
+  const lockAt = lockTime(cfg, round, rg);
   if (!noLock && now >= lockAt) return {state:'locked', lockAt};
-  return {state:(cfg.open || {})[round] ? 'open' : 'closed', lockAt};
+  return {state:(cfg.closed || {})[round] ? 'closed' : 'open', lockAt};
 }
 
-const DEFAULTS = {"season": 2026, "entrants": [], "deadlines": {"1": "2027-01-08T12:00:00-08:00", "2": "2027-01-15T12:00:00-08:00", "3": "2027-01-22T12:00:00-08:00"}, "picks": {}, "brackets": {}, "lines": {}, "positions": {}, "topSeeds": null, "auction": null, "grid": null, "dates": {"buyin": "January 6, 11:59 am", "auction": "Opens Monday, January 25. Closes Wednesday, January 27, 5:00 pm"}, "open": {"1": false, "2": false, "3": false}, "auctionOpen": false, "paid": [], "commish": "Kenny Rogers"};
+const DEFAULTS = {"season": 2026, "entrants": [], "deadlines": {"1": "2027-01-08T12:00:00-08:00", "2": "2027-01-15T12:00:00-08:00", "3": "2027-01-22T12:00:00-08:00"}, "picks": {}, "brackets": {}, "lines": {}, "positions": {}, "topSeeds": null, "auction": null, "grid": null, "dates": {"buyin": "January 6, 11:59 am", "auction": "Opens Monday, January 25. Closes Wednesday, January 27, 5:00 pm"}, "auctionOpen": false, "paid": [], "commish": "Kenny Rogers", "closed": {}};
 
 // RSRM Playoff Pool: the private half. Runs in Google Apps Script after js/rules.js
 // (server/build.py joins them into server/Code.gs). The demo runs the same code in the browser.
@@ -426,7 +430,7 @@ function load(env) {
 const week = (env, cfg, r, games) => weekStatus(cfg, r, games, env.now(), env.noLock);
 
 function publicState(env) {
-  const {cfg, subs} = load(env), games = env.games(cfg), out = {...cfg, picks:{}, brackets:{}, week:{}, sent:{}, waiting:{}};
+  const {cfg, subs, pins} = load(env), games = env.games(cfg), out = {...cfg, picks:{}, brackets:{}, week:{}, sent:{}, waiting:{}, joined:cfg.entrants.filter(n => own(pins, n))};
   delete out.paid;
   for (const r of WEEKS) {
     out.week[r] = week(env, cfg, r, games);
@@ -467,6 +471,7 @@ function legal(env, d, q) {
 }
 const mine = (d, name) => ({subs:Object.fromEntries(WEEKS.map(r => [r, own(d.subs[r], name) || null])), bid:own(d.bids, name) || null});
 
+const SIGNED_IN = 90 * 864e5;                    // long enough to last from December through the Super Bowl
 const signIn = (env, exp) => `${exp}.${env.hash(`commish|${env.password()}|${exp}`)}`;
 function admin(env, q) {
   const exp = +String(q.token || '').split('.')[0];
@@ -506,7 +511,7 @@ const SAVE = {
   auction(v) { if (v && !(v.winner && +v.amount > 0)) no('The auction needs a winner and an amount.'); return v ? {winner:String(v.winner), amount:+v.amount} : null; },
   deadlines(v) { WEEKS.forEach(r => { if (isNaN(new Date(v[r]))) no(`Week ${r} needs a due date.`); }); return {1:v[1], 2:v[2], 3:v[3]}; },
 };
-['paid', 'lines', 'positions', 'topSeeds', 'grid', 'dates', 'open', 'auctionOpen', 'commish'].forEach(k => { SAVE[k] = v => v; });
+['paid', 'lines', 'positions', 'topSeeds', 'grid', 'dates', 'closed', 'auctionOpen', 'commish'].forEach(k => { SAVE[k] = v => v; });
 
 const OPS = {
   state:env => ({pool:publicState(env)}),
@@ -514,14 +519,19 @@ const OPS = {
   submit:(env, q) => env.lock(() => {
     const d = load(env), setPin = player(env, d, q), L = legal(env, d, q), w = week(env, d.cfg, q.round, L.games).state;
     if (w === 'locked') no('Too late: this week is locked.');
-    if (w !== 'open') no("Kenny hasn't opened this week yet.");
+    if (w !== 'open') no("Kenny has closed this week for now.");
     if (L.issues.length) return {ok:false, issues:L.issues};
     const s = own(d.subs[q.round], q.name) || {};
     env.put(subKey(q.round, q.name), {approved:s.approved || null, pending:L.entry, note:null});
     env.log(q.name, `sent week ${q.round}`, L.entry); setPin();
     return {ok:true, mine:mine(load(env), q.name)};
   }),
-  mine:(env, q) => { const d = load(env); player(env, d, q); return {mine:mine(d, q.name), known:!!own(d.pins, q.name)}; },
+  mine:(env, q) => { const d = load(env); player(env, d, q); if (!own(d.pins, q.name)) no('Set your PIN first.'); return {mine:mine(d, q.name)}; },
+  setPin:(env, q) => env.lock(() => {
+    const d = load(env); if (own(d.pins, q.name)) no('That name already has a PIN. If it isn\'t yours, tell Kenny and he can reset it.');
+    player(env, d, q)(); env.log(q.name, 'set a PIN', {});
+    return {mine:mine(d, q.name)};
+  }),
   bid:(env, q) => env.lock(() => {
     const d = load(env), setPin = player(env, d, q), a = q.amount;
     if (!d.cfg.auctionOpen || d.cfg.auction) no("The auction isn't open.");
@@ -536,7 +546,7 @@ const OPS = {
     if (!env.password()) no('No commissioner password is set up yet.');
     throttle(env, '#commish', 10);
     if (String(q.password || '') !== env.password()) { strike(env, '#commish'); no('Wrong password.'); }
-    return {token:signIn(env, env.now() + 7 * 864e5), admin:adminState(env)};
+    return {token:signIn(env, env.now() + SIGNED_IN), admin:adminState(env)};
   },
   admin:(env, q) => { admin(env, q); return {admin:adminState(env)}; },
   schedule:(env, q) => env.lock(() => {

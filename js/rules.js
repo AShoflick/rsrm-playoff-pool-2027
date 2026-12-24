@@ -389,14 +389,18 @@ function seedsFrom(standings, games) {
 }
 
 // ── When a week is open ──────────────────────────────────────────────────────
-// waiting: matchups not set. closed: Kenny hasn't opened it. open: taking picks. locked: too late, picks go public.
+// waiting: matchups not set. open: taking picks, from the moment they are. closed: Kenny paused it. locked: too late, picks go public.
 // Locks at the due date or first kickoff, whichever is first. A due date more than
 // four days before kickoff can't be real (no matchups yet), so then only kickoff counts.
+function lockTime(cfg, round, games) {
+  const ks = games.filter(g => g.round === round).map(g => +new Date(g.kickoff)), due = +new Date(cfg.deadlines[round]);
+  const first = ks.length ? Math.min(...ks) : due;
+  return due < first && first - due < 4 * 864e5 ? due : first;
+}
 function weekStatus(cfg, round, games, now, noLock) {
   const rg = games.filter(g => g.round === round && g.away && g.home);
   if (rg.length < ROUNDS[round].games) return {state:'waiting', lockAt:null};
-  const first = Math.min(...rg.map(g => +new Date(g.kickoff))), due = +new Date(cfg.deadlines[round]);
-  const lockAt = due < first && first - due < 4 * 864e5 ? due : first;
+  const lockAt = lockTime(cfg, round, rg);
   if (!noLock && now >= lockAt) return {state:'locked', lockAt};
-  return {state:(cfg.open || {})[round] ? 'open' : 'closed', lockAt};
+  return {state:(cfg.closed || {})[round] ? 'closed' : 'open', lockAt};
 }

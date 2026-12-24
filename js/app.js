@@ -5,7 +5,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const usd = n => '$' + (Math.round(n * 100) / 100).toLocaleString();
 const fmt = n => Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, '');
 const TABS = [['board','🏆 Squares'],['fantasy','🏈 Fantasy'],['bracket','🗂 Bracket'],['pickem',"🎯 Pick 'Em"],['grid','🔢 Super Bowl Grid'],['make','📝 Make Picks'],['rules','📖 Rules']];
-const S = {token:store.get('rsrm-commish-token' + (isDemo() ? '-demo' : '')), admin:null, tab:'board', round:1, pool:null, games:[], seeds:{}, scored:null, me:store.get('rsrm-me') || '', error:''};
+const S = {token:store.get('rsrm-commish-token' + (isDemo() ? '-demo' : '')), admin:null, tab:'board', round:1, pool:null, games:[], seeds:{}, scored:null, me:store.get('rsrm-me') || '', id:undefined, mine:null, who:'', error:''};
 
 const liveRound = () => {
   for (const r of [1, 2, 3]) { const g = S.games.filter(x => x.round === r); if (g.length < ROUNDS[r].games || g.some(x => !x.done)) return r; }
@@ -15,12 +15,31 @@ const pt = (d, o) => new Date(d).toLocaleString('en-US', {timeZone:'America/Los_
 const when = g => g.timeSet && g.away ? pt(g.kickoff, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' PT'
   : new Date(g.kickoff).toLocaleDateString('en-US', {timeZone:'America/New_York', weekday:'short', month:'short', day:'numeric'}) + ', time TBD';
 const lineTxt = l => !l ? 'Line not posted' : (l.pts === 0 ? 'Even' : `${l.fav} -${l.pts}`) + (l.official ? ' (set by Kenny)' : ' (ESPN)');
-const deadline = r => {
-  const d = new Date(S.pool.deadlines[r]), ks = S.games.filter(g => g.round === r && g.away && g.timeSet).map(g => new Date(g.kickoff));
-  return ks.length ? new Date(Math.min(d, ...ks)) : d;
-};
+const deadline = r => new Date(lockTime(S.pool, r, S.games));
+// Until the NFL sets kickoff times, a deadline that depends on kickoff is only a day.
+const roughDue = r => +deadline(r) !== +new Date(S.pool.deadlines[r]) && S.games.some(g => g.round === r && !g.timeSet);
 const wk = r => { const s = (S.pool.week || {})[r]; return !isDemo() && s && s.state === 'waiting' ? s : weekStatus(S.pool, r, S.games, Date.now(), isDemo()); };
-const dl = r => pt(deadline(r), {weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' PT';
+const dl = r => roughDue(r) ? 'around ' + pt(deadline(r), {weekday:'long', month:'long', day:'numeric'}) : pt(deadline(r), {weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' PT';
+
+// ── The countdown under the tabs ─────────────────────────────────────────────
+const demoDue = Date.now() + 2 * 864e5 + 4 * 36e5 + 3e4;                    // the demo's games are over, so it shows an example
+function leftTxt(ms, rough) {
+  const m = Math.max(1, Math.floor(ms / 6e4)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, u = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (rough) return d ? 'about ' + u(d, 'day') : 'about a day';
+  return d ? u(d, 'day') + (h ? `, ${u(h, 'hour')}` : '') : h ? u(h, 'hour') + (m % 60 ? `, ${u(m % 60, 'minute')}` : '') : u(m, 'minute');
+}
+function dueHtml() {
+  if (!S.pool) return '';
+  const r = isDemo() ? S.mk || 1 : [1, 2, 3].find(x => wk(x).state !== 'locked' && deadline(x) > Date.now());
+  const btn = l => S.tab === 'make' ? '' : `<button class="btn" data-tab="make"${r ? ` data-mk="${r}"` : ''}>${l}</button>`;
+  if (!r) return S.pool.auctionOpen && !S.pool.auction ? `<div><strong>The 100th square auction is open</strong></div>${btn('Place a bid')}` : '';
+  const at = isDemo() ? demoDue : +deadline(r), rough = !isDemo() && roughDue(r), left = at - Date.now(), st = wk(r).state, s = S.mine && S.mine.subs[r];
+  const [cls, msg] = st === 'waiting' ? ['', 'Picks open once the matchups are set'] : st === 'closed' ? ['', 'Kenny has closed picks for now'] : !S.mine ? ['', 'Picks are open']
+    : !s ? ['todo', "You haven't sent yours"] : s.pending ? ['wait', 'Yours are sent, waiting for Kenny'] : s.note ? ['todo', 'Kenny sent yours back'] : ['ok', 'Yours are approved'];
+  return `<div><strong class="${left < 864e5 && cls === 'todo' ? 'soon' : ''}">Week ${r} picks due in ${leftTxt(left, rough)}</strong> <span class="sub">${isDemo() ? 'Example countdown' : rough ? dl(r)[0].toUpperCase() + dl(r).slice(1) : pt(at, {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) + ' PT'}</span></div><span class="tag ${cls}">${msg}</span>${st !== 'open' ? '' : cls === 'todo' || !S.mine ? btn('Make my picks') : btn('See my picks')}`;
+}
+function renderDue() { const h = dueHtml(), e = $('#due'); e.hidden = !h; if (e._h !== h) { e._h = h; e.innerHTML = `<div class="due-inner">${h}</div>`; } }
+setInterval(renderDue, 20000);
 
 function rank(r) { return `<span class="rank r${r.rank}">${r.tied ? 'T' : ''}${r.rank}</span>`; }
 function sq(c, r) { return c.state === 'pre' || !r.squares ? '<span class="muted">–</span>' : `<span class="sq ${c.state === 'live' ? 'live' : ''}">${fmt(r.squares)}</span>`; }
@@ -46,7 +65,7 @@ const V = {
       <div class="stat"><span>Leader</span><b style="color:var(--gold)">${!top ? 'TBD' : tied > 1 ? `${tied} tied` : esc(top.name)}</b><span>${top ? fmt(top.total) + ' squares' : 'No entrants yet'}</span></div>
       <div class="stat"><span>Entrants</span><b>${n} of 27</b><span>${n < 27 ? `${27 - n} spots open` : 'Full'}</span></div>
       <div class="stat"><span>Squares locked in</span><b>${fmt(Math.round(locked * 100) / 100)} of 100</b><span>${live ? 'more in play now' : 'free, earned and auction'}</span></div>
-      <div class="stat"><span>Week ${r}, ${ROUNDS[r].name}</span><b style="font-size:21px">${{waiting:'Picks not open yet', closed:'Picks not open yet', open:'Picks are open', locked:'Picks are locked'}[wk(r).state]}</b><span>${wk(r).state === 'locked' ? 'Follow along in the tabs above' : 'Due ' + pt(S.pool.deadlines[r], {weekday:'short', month:'short', day:'numeric', hour:'numeric'}) + ' PT'}</span></div>
+      <div class="stat"><span>Week ${r}, ${ROUNDS[r].name}</span><b style="font-size:21px">${{waiting:'Picks not open yet', closed:'Picks are paused', open:'Picks are open', locked:'Picks are locked'}[wk(r).state]}</b><span>${wk(r).state === 'locked' ? 'Follow along in the tabs above' : 'Due ' + dl(r)}</span></div>
     </div>
     <div class="card"><div class="card-h"><h2>Squares standings</h2><span class="sub">Everyone starts with 1 free square</span></div>
     ${n ? `<div class="wrap"><table><thead><tr><th class="name">Name</th><th class="n">Squares</th><th class="n">Free</th><th class="n">Fantasy</th><th class="n">Bracket</th><th class="n">Pick 'Em</th><th class="n">Auction</th><th class="n">In play</th></tr></thead><tbody>${st.map(s => {
@@ -105,7 +124,7 @@ const RULES = () => `<div class="card"><div class="card-h"><h2>How it works</h2>
   <div class="wrap"><table style="margin-top:12px"><thead><tr><th>Where squares come from</th><th class="n">Squares</th><th>Split</th></tr></thead><tbody>
   <tr><td>Free square for every entrant</td><td class="n">27</td><td>1 each, 27 entrants max</td></tr><tr><td>Fantasy</td><td class="n">24</td><td>5 / 2 / 1 each week, 3 weeks</td></tr><tr><td>Bracket</td><td class="n">24</td><td>8 / 3 / 1 in each conference</td></tr><tr><td>Pick 'em</td><td class="n">24</td><td>5 / 2 / 1 each week, 3 weeks</td></tr><tr><td>Auction</td><td class="n">1</td><td>Highest bid</td></tr></tbody></table></div></div></div>
   <div class="card"><div class="card-h"><h2>Key dates</h2><span class="sub">Pacific time</span></div><div class="card-b"><ul><li><strong>Buy-in to Kenny by Venmo:</strong> ${esc(S.pool.dates.buyin)}</li>${[1, 2, 3].map(r => `<li><strong>Week ${r} picks${r === 1 ? ' and full bracket' : ''}:</strong> ${pt(S.pool.deadlines[r], {weekday:'long', month:'long', day:'numeric', hour:'numeric', minute:'2-digit'})}, or first kickoff if that's sooner</li>`).join('')}<li><strong>100th square auction:</strong> ${esc(S.pool.dates.auction)}</li></ul></div></div>
-  <div class="card"><div class="card-h"><h2>Sending picks</h2></div><div class="card-b"><ul><li>When Kenny opens a week, fill in the Make Picks tab and send. Picks that break a rule are stopped before they go anywhere.</li><li>Kenny approves each entry. You can change yours until the week locks, and the new version needs approval again.</li><li>Nobody else sees your picks until the week locks. Kenny can see them, so he puts his own in first.</li></ul></div></div>
+  <div class="card"><div class="card-h"><h2>Sending picks</h2></div><div class="card-b"><ul><li>The first time, choose your name on the Make Picks tab and set a 4-number PIN.</li><li>Each week opens by itself once the matchups are set. Picks that break a rule are stopped before they go anywhere.</li><li>Kenny approves each entry. You can change yours until the week locks, and the new version needs approval again.</li><li>Nobody else sees your picks until the week locks. Kenny can see them, so he puts his own in first.</li></ul></div></div>
   <div class="card"><div class="card-h"><h2>Fantasy</h2></div><div class="card-b"><ul><li>Each week pick NFL teams, not players, for QB, RB1, RB2, WR1, WR2, TE, Kicker and Defense/Special Teams.</li><li>Weeks 1 and 2: eight different teams. Week 3: two spots from each of the four teams, and never the same team at both RBs or both WRs.</li><li>You get the points that position puts on the scoreboard, whoever is playing it. Rushing touchdowns are 6. Passing touchdowns are 6 for the thrower and 6 for the receiver.</li><li>Kickers get field goals and extra points. Defense/Special Teams gets touchdowns and safeties only. Yards, catches, sacks and turnovers count for nothing.</li><li>Tiebreaker: closest to your roster's actual total, over or under.</li></ul></div></div>
   <div class="card"><div class="card-h"><h2>Bracket</h2></div><div class="card-b"><ul><li>Before week 1, pick each conference's three Wild Card winners (1 point each), two Divisional winners (2 each) and champion (3).</li><li>Each pick has to come from teams you already advanced, plus the #1 seed from the Divisional round on. A bye earns nothing.</li><li>The NFC and AFC are separate contests. Brackets lock at the first kickoff.</li><li>Tiebreaker: closest to the total points in that conference's title game.</li></ul></div></div>
   <div class="card"><div class="card-h"><h2>Pick 'em</h2></div><div class="card-b"><ul><li>Pick every game against the spread, ranked by confidence. Week 1 is worth 6 down to 1, weeks 2 and 3 are worth 4 down to 1.</li><li>Week 3 has two picks per game: first half and final score.</li><li>Only the closing spread at kickoff counts, whatever it was when you picked. The site uses ESPN's automatically. Kenny enters the first-half spreads, and can replace any spread with Yahoo's.</li><li>Tiebreakers: which team beats the final-score spread by the most, then by how many points.</li></ul></div></div>
@@ -121,13 +140,14 @@ function render() {
     b.setAttribute('aria-selected', on);
   });
   $('#view').innerHTML = (S.error ? `<div class="note bad">${esc(S.error)}</div>` : '') + V[S.tab]();
+  renderDue();
 }
-function go(tab) { S.tab = tab; history.replaceState(null, '', location.pathname + location.search + '#' + tab); render(); window.scrollTo(0, 0); }
+function go(tab) { S.tab = tab; history.replaceState(null, '', location.pathname + location.search + '#' + tab); render(); window.scrollTo(0, 0); if (tab === 'commish') pull(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const D = b.dataset;
-  if (D.tab) return go(D.tab);
+  if (D.tab) { if (S.proxy) { S.proxy = false; S.draft = S.mk = null; S.tried = false; } return go(D.tab); }
   if (D.round) { S.round = +D.round; return render(); }
 });
 document.addEventListener('change', e => {
@@ -154,6 +174,7 @@ async function refresh() {
     if (isDemo()) S.pool = (await api('state')).pool;
     S.error = '';
     await sync();
+    if (!S.proxy) await loadMine();
     $('#updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   } catch (err) {
     console.error(err);
@@ -166,6 +187,7 @@ async function refresh() {
     const typing = !first && (S.tab === 'make' || S.tab === 'commish');
     if (!typing) { const y = scrollY; render(); if (!first) scrollTo(0, y); }
   } else $('#view').innerHTML = `<div class="note bad">${esc(S.error)}</div>`;
+  renderDue();
   const live = S.games.some(g => g.state === 'in');
   $('#live').hidden = !live;
   timer = setTimeout(refresh, live ? 60000 : 300000);

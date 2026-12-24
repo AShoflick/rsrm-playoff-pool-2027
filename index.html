@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏈</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/site.css?v=11da208f">
+<link rel="stylesheet" href="css/site.css?v=41a5af6b">
 </head>
 <body>
 <div class="banner" id="demo" hidden>Demo: last season's real scores. The entrants, picks and spreads are just for show. <a href="./">Go to the real pool</a></div>
@@ -21,6 +21,7 @@
   <div class="status"><span id="updated" role="status">Loading scores…</span><span class="live-chip" id="live" hidden>LIVE</span><button class="pencil" id="pencil" title="Commissioner" aria-label="Commissioner sign-in">✏️</button></div>
 </div></header>
 <nav class="tabs-bar"><div class="tabs-inner" role="tablist" id="tabs"></div></nav>
+<div class="due" id="due" hidden></div>
 <main class="container" id="view"><div class="empty">Loading…</div></main>
 <dialog id="gate"><form method="dialog" id="gate-form"><h2>Commissioner sign-in</h2>
   <label>Password<input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
@@ -28,12 +29,12 @@
   <p class="err" id="gate-err" role="alert"></p>
   <div class="row"><button class="btn go" id="gate-ok" type="submit">Sign in</button><button class="btn" id="gate-no" type="button">Cancel</button></div></form></dialog>
 <script src="js/config.js?v=5d22cd4a"></script>
-<script src="js/rules.js?v=09aaf8be"></script>
+<script src="js/rules.js?v=f596d330"></script>
 <script src="js/espn.js?v=9972539f"></script>
-<script src="server/backend.js?v=2fe0bd8a"></script>
+<script src="server/backend.js?v=e0160f8e"></script>
 <script src="js/api.js?v=e79778c5"></script>
-<script src="js/app.js?v=88a5e8f7"></script>
-<script src="js/picks.js?v=2305d758"></script>
-<script src="js/commish.js?v=6ebf74de"></script>
+<script src="js/app.js?v=eb3df19a"></script>
+<script src="js/picks.js?v=c0250cd6"></script>
+<script src="js/commish.js?v=bf81a69c"></script>
 </body>
 </html>
